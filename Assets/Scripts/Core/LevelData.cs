@@ -1,0 +1,51 @@
+using System;
+
+namespace BlockOut.Core
+{
+    // Plain data classes. Unity's JsonUtility can read them because they are [Serializable]
+    // and use only public fields. Keep field names in sync with levels.json.
+
+    [Serializable]
+    public class LevelsFile
+    {
+        public LevelData[] levels;
+    }
+
+    [Serializable]
+    public class LevelData
+    {
+        public int id;
+        public int w;
+        public int h;
+        public int time;
+        public BlockData[] blocks;
+        public DoorData[] doors;
+        public WallData[] walls;
+    }
+
+    [Serializable]
+    public class BlockData
+    {
+        public string id;
+        public string color;
+        public int x;
+        public int y;
+    }
+
+    [Serializable]
+    public class DoorData
+    {
+        /// <summary>"top", "right", "bottom" or "left".</summary>
+        public string side;
+        public int from;
+        public int to;
+        public string color;
+    }
+
+    [Serializable]
+    public class WallData
+    {
+        public int x;
+        public int y;
+    }
+}
