@@ -1,0 +1,16 @@
+{
+  "name": "BlockOut.View",
+  "rootNamespace": "BlockOut.View",
+  "references": [
+    "BlockOut.Core"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
