@@ -24,7 +24,7 @@ namespace BlockOut.Core
     /// follows exactly the same rules as the game. The timer is not part of the search.
     /// The estimate is the sum, over blocks, of the fewest moves each would need on its own
     /// (ignoring the other blocks). That never overestimates, so the answer is the true minimum.
-    /// Blocks of the same colour are interchangeable, which shrinks the search further.
+    /// Blocks of the same colour and shape are interchangeable, which shrinks the search further.
     /// </summary>
     public static class Solver
     {
@@ -42,22 +42,25 @@ namespace BlockOut.Core
             int width = board.Width;
             var result = new SolveResult();
 
-            // Same-colour blocks can swap places without changing the puzzle.
+            // Blocks with the same colour and shape can swap places without changing the puzzle.
             var groups = new Dictionary<string, List<int>>();
             for (int i = 0; i < count; i++)
             {
-                if (!groups.TryGetValue(blocks[i].Color, out List<int> members))
-                    groups[blocks[i].Color] = members = new List<int>();
+                string key = blocks[i].Color + "|" + blocks[i].ShapeKey;
+                if (!groups.TryGetValue(key, out List<int> members))
+                    groups[key] = members = new List<int>();
                 members.Add(i);
             }
 
-            var costs = new Dictionary<string, int[]>();
-            foreach (string color in groups.Keys)
-                costs[color] = RelaxedCosts(board, color);
-
+            var costsByKind = new Dictionary<string, int[]>();
             var blockCosts = new int[count][];
             for (int i = 0; i < count; i++)
-                blockCosts[i] = costs[blocks[i].Color];
+            {
+                string key = blocks[i].Color + "|" + blocks[i].ShapeKey;
+                if (!costsByKind.TryGetValue(key, out int[] costs))
+                    costsByKind[key] = costs = RelaxedCosts(board, blocks[i]);
+                blockCosts[i] = costs;
+            }
 
             int Estimate(int[] state)
             {
@@ -67,10 +70,10 @@ namespace BlockOut.Core
                 return total;
             }
 
-            var members2 = new List<List<int>>(groups.Values);
+            var memberLists = new List<List<int>>(groups.Values);
             void Canonicalize(int[] state)
             {
-                foreach (List<int> members in members2)
+                foreach (List<int> members in memberLists)
                 {
                     if (members.Count < 2) continue;
                     var values = new int[members.Count];
@@ -138,13 +141,7 @@ namespace BlockOut.Core
                     if (IsGoal(state))
                         return Finish(result, head, parents, steps, states.Count);
 
-                    // Put the shared board into this state.
-                    for (int i = 0; i < count; i++)
-                    {
-                        blocks[i].Exited = state[i] < 0;
-                        if (state[i] >= 0)
-                            blocks[i].Position = new GridPos(state[i] % width, state[i] / width);
-                    }
+                    board.LoadAnchors(state);
 
                     for (int i = 0; i < count; i++)
                     {
@@ -189,9 +186,10 @@ namespace BlockOut.Core
             return result;
         }
 
-        // For each cell: the fewest moves a lone block of this colour needs to leave the board when
-        // only walls and doors matter. Other blocks are ignored, so this is a lower bound.
-        private static int[] RelaxedCosts(Board board, string color)
+        // For each top-left position: the fewest moves a lone block of this shape and colour needs to
+        // leave the board when only walls and doors matter. Other blocks are ignored, so this is a lower
+        // bound.
+        private static int[] RelaxedCosts(Board board, Block block)
         {
             int width = board.Width;
             int height = board.Height;
@@ -199,15 +197,15 @@ namespace BlockOut.Core
 
             for (int start = 0; start < costs.Length; start++)
             {
-                costs[start] = board.IsWall(new GridPos(start % width, start / width))
-                    ? Unreachable
-                    : RelaxedFrom(board, color, start);
+                var anchor = new GridPos(start % width, start / width);
+                bool fits = board.Probe(block.Cells, block.Color, -1, anchor, true) == Fit.Free;
+                costs[start] = fits ? RelaxedFrom(board, block, start) : Unreachable;
             }
 
             return costs;
         }
 
-        private static int RelaxedFrom(Board board, string color, int start)
+        private static int RelaxedFrom(Board board, Block block, int start)
         {
             int width = board.Width;
             var distance = new Dictionary<int, int> { { start, 0 } };
@@ -225,15 +223,10 @@ namespace BlockOut.Core
                     {
                         x += Dx[d];
                         y += Dy[d];
-                        var p = new GridPos(x, y);
 
-                        if (board.TryGetDoorAt(p, out Door door))
-                        {
-                            if (door.Color == color) return distance[current] + 1;
-                            break;
-                        }
-
-                        if (!board.IsInside(p) || board.IsWall(p)) break;
+                        Fit fit = board.Probe(block.Cells, block.Color, -1, new GridPos(x, y), true);
+                        if (fit == Fit.Exit) return distance[current] + 1;
+                        if (fit == Fit.Blocked) break;
 
                         int cell = y * width + x;
                         if (!distance.ContainsKey(cell))

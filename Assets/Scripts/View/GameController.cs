@@ -204,7 +204,8 @@ namespace BlockOut.View
             _release = _wanted = block.Position;
 
             view.SetLifted(true);
-            _originMark.rectTransform.anchoredPosition = CellCentre(block.Position);
+            _originMark.rectTransform.anchoredPosition = BlockCentre(block, block.Position);
+            _originMark.rectTransform.sizeDelta = new Vector2(block.Width * _cell - 8f, block.Height * _cell - 8f);
             _originMark.gameObject.SetActive(true);
         }
 
@@ -226,19 +227,14 @@ namespace BlockOut.View
             int x = block.Position.X + (_axis == Axis.Horizontal ? Mathf.RoundToInt(dx) : 0);
             int y = block.Position.Y + (_axis == Axis.Vertical ? Mathf.RoundToInt(dy) : 0);
 
-            // One cell outside the grid is where the doors are.
-            _wanted = new GridPos(Mathf.Clamp(x, -1, _board.Width), Mathf.Clamp(y, -1, _board.Height));
+            // The doors sit one cell outside the grid, so a block may be dragged until it is fully outside.
+            _wanted = new GridPos(
+                Mathf.Clamp(x, -block.Width, _board.Width),
+                Mathf.Clamp(y, -block.Height, _board.Height));
             _release = _wanted;
 
             MoveResult preview = _board.Preview(view.Id, _release);
-            if (preview.Kind == MoveKind.Invalid)
-            {
-                // Outside the grid with no door there: stay on the edge cell.
-                _release = new GridPos(Mathf.Clamp(x, 0, _board.Width - 1), Mathf.Clamp(y, 0, _board.Height - 1));
-                preview = _board.Preview(view.Id, _release);
-            }
-
-            view.MoveTo(CellCentre(preview.To));
+            view.MoveTo(BlockCentre(block, preview.Kind == MoveKind.Invalid ? block.Position : preview.To));
         }
 
         public void EndDrag(BlockView view, PointerEventData eventData)
@@ -249,23 +245,24 @@ namespace BlockOut.View
             _originMark.gameObject.SetActive(false);
             view.SetLifted(false);
 
+            Block block = _board.GetBlock(view.Id);
             MoveResult result = _board.Drag(view.Id, _release);
             switch (result.Kind)
             {
                 case MoveKind.Exited:
-                    view.Exit(CellCentre(result.To));
+                    view.Exit(BlockCentre(block, result.To));
                     break;
                 case MoveKind.Moved:
-                    view.MoveTo(CellCentre(result.To));
+                    view.MoveTo(BlockCentre(block, result.To));
                     if (result.To != _wanted) Toast("Blocked");
                     break;
                 case MoveKind.Blocked:
-                    view.MoveTo(CellCentre(result.From));
+                    view.MoveTo(BlockCentre(block, result.From));
                     view.Shake();
                     Toast("Blocked");
                     break;
                 default:
-                    view.MoveTo(CellCentre(_board.GetBlock(view.Id).Position));
+                    view.MoveTo(BlockCentre(block, block.Position));
                     break;
             }
 
@@ -282,8 +279,9 @@ namespace BlockOut.View
         {
             if (_dragView == null) return;
 
+            Block dragged = _board.GetBlock(_dragView.Id);
             _dragView.SetLifted(false);
-            _dragView.MoveTo(CellCentre(_board.GetBlock(_dragView.Id).Position));
+            _dragView.MoveTo(BlockCentre(dragged, dragged.Position));
             _dragView = null;
             _originMark.gameObject.SetActive(false);
         }
@@ -300,6 +298,22 @@ namespace BlockOut.View
             return new Vector2(
                 (p.X - (_board.Width - 1) * 0.5f) * _cell,
                 ((_board.Height - 1) * 0.5f - p.Y) * _cell);
+        }
+
+        // Where the middle of a block's bounding box is when its top-left corner is at the given cell.
+        private Vector2 BlockCentre(Block b, GridPos anchor)
+        {
+            return new Vector2(
+                (anchor.X + (b.Width - 1) * 0.5f - (_board.Width - 1) * 0.5f) * _cell,
+                ((_board.Height - 1) * 0.5f - (anchor.Y + (b.Height - 1) * 0.5f)) * _cell);
+        }
+
+        // Where a cell of a block sits relative to the middle of its bounding box.
+        private Vector2 LocalCentre(Block b, GridPos cell)
+        {
+            return new Vector2(
+                (cell.X - (b.Width - 1) * 0.5f) * _cell,
+                ((b.Height - 1) * 0.5f - cell.Y) * _cell);
         }
 
         // ---------- Screens ----------
@@ -454,19 +468,24 @@ namespace BlockOut.View
             Image floor = UiFactory.Box("Floor", _boardRect, Palette.Background);
             UiFactory.Place(floor.rectTransform, Vector2.zero, gridSize);
 
+            Sprite cellArt = Skin.Find("cell");
             for (int y = 0; y < _board.Height; y++)
             {
                 for (int x = 0; x < _board.Width; x++)
                 {
-                    Image cell = UiFactory.Box("Cell", _boardRect, Palette.Cell, Sprites.Rounded);
+                    Image cell = UiFactory.Box("Cell", _boardRect, cellArt != null ? Color.white : Palette.Cell,
+                        cellArt != null ? cellArt : Sprites.Rounded);
                     UiFactory.Place(cell.rectTransform, CellCentre(new GridPos(x, y)), Vector2.one * (_cell - 4f));
                 }
             }
 
+            Sprite wallArt = Skin.Find("wall");
             foreach (GridPos wall in _board.Walls)
             {
-                Image block = UiFactory.Box("Wall", _boardRect, Palette.Wall);
+                Image block = UiFactory.Box("Wall", _boardRect, wallArt != null ? Color.white : Palette.Wall, wallArt);
                 UiFactory.Place(block.rectTransform, CellCentre(wall), Vector2.one * (_cell - 4f));
+                if (wallArt != null) continue;
+
                 Image mark = UiFactory.Box("Mark", block.transform, Palette.WallMark, Sprites.For(Symbol.Cross));
                 UiFactory.Place(mark.rectTransform, Vector2.zero, Vector2.one * (_cell * 0.7f));
                 mark.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
@@ -480,19 +499,74 @@ namespace BlockOut.View
             _originMark.gameObject.SetActive(false);
 
             foreach (Block b in _board.Blocks)
+                _views.Add(b.Id, BuildBlock(b));
+        }
+
+        // A block is one rounded rectangle when its cells fill their bounding box, and one rounded square
+        // per cell (joined by small bridges) for other shapes. The pointer events bubble up to the root.
+        private BlockView BuildBlock(Block b)
+        {
+            const float gap = 10f;
+
+            Sprite art = Skin.Coloured("block", b.Color, out bool alreadyColoured);
+            Sprite sprite = art != null ? art : Sprites.Rounded;
+            Color color = art != null && alreadyColoured ? Color.white : Palette.ColorFor(b.Color);
+
+            RectTransform root = UiFactory.Rect("Block " + b.Id, _boardRect);
+            UiFactory.Place(root, Vector2.zero, new Vector2(b.Width * _cell, b.Height * _cell));
+
+            if (b.IsRectangle)
             {
-                Image body = UiFactory.Box("Block " + b.Id, _boardRect, Palette.ColorFor(b.Color), Sprites.Rounded);
+                Image body = UiFactory.Box("Body", root, color, sprite);
                 body.raycastTarget = true;
-                UiFactory.Place(body.rectTransform, Vector2.zero, Vector2.one * (_cell - 10f));
+                UiFactory.Place(body.rectTransform, Vector2.zero,
+                    new Vector2(b.Width * _cell - gap, b.Height * _cell - gap));
                 body.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0f, -7f);
-
-                Image symbol = UiFactory.Box("Symbol", body.transform, Color.white, Sprites.For(Palette.SymbolFor(b.Color)));
-                UiFactory.Place(symbol.rectTransform, Vector2.zero, Vector2.one * (_cell * 0.45f));
-
-                var view = body.gameObject.AddComponent<BlockView>();
-                view.Init(this, b.Id, CellCentre(b.Position), _cell);
-                _views.Add(b.Id, view);
             }
+            else
+            {
+                var occupied = new HashSet<GridPos>(b.Cells);
+                foreach (GridPos c in b.Cells)
+                {
+                    Image part = UiFactory.Box("Part", root, color, sprite);
+                    part.raycastTarget = true;
+                    UiFactory.Place(part.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
+
+                    foreach (GridPos next in new[] { new GridPos(c.X + 1, c.Y), new GridPos(c.X, c.Y + 1) })
+                    {
+                        if (!occupied.Contains(next)) continue;
+
+                        bool horizontal = next.X != c.X;
+                        Image bridge = UiFactory.Box("Bridge", root, color);
+                        bridge.raycastTarget = true;
+                        // A little narrower than the squares so it does not poke out at their rounded corners.
+                        float neck = _cell - gap - 28f;
+                        UiFactory.Place(bridge.rectTransform, (LocalCentre(b, c) + LocalCentre(b, next)) * 0.5f,
+                            horizontal ? new Vector2(gap + 4f, neck) : new Vector2(neck, gap + 4f));
+                    }
+                }
+            }
+
+            // The symbol goes on the cell closest to the middle of the block.
+            GridPos middle = b.Cells[0];
+            float closest = float.MaxValue;
+            foreach (GridPos c in b.Cells)
+            {
+                float distance = LocalCentre(b, c).sqrMagnitude;
+                if (distance < closest)
+                {
+                    closest = distance;
+                    middle = c;
+                }
+            }
+
+            Image symbol = UiFactory.Box("Symbol", root, Color.white,
+                Skin.Pick("symbol_" + b.Color, Sprites.For(Palette.SymbolFor(b.Color))));
+            UiFactory.Place(symbol.rectTransform, LocalCentre(b, middle), Vector2.one * (_cell * 0.45f));
+
+            var view = root.gameObject.AddComponent<BlockView>();
+            view.Init(this, b.Id, BlockCentre(b, b.Position), _cell);
+            return view;
         }
 
         private void BuildDoor(Door door, float thickness)
@@ -526,10 +600,13 @@ namespace BlockOut.View
                     break;
             }
 
-            Image image = UiFactory.Box("Door " + door.Color, _boardRect, Palette.ColorFor(door.Color));
+            Sprite art = Skin.Coloured("door", door.Color, out bool alreadyColoured);
+            Image image = UiFactory.Box("Door " + door.Color, _boardRect,
+                art != null && alreadyColoured ? Color.white : Palette.ColorFor(door.Color), art);
             UiFactory.Place(image.rectTransform, position, size);
 
-            Image symbol = UiFactory.Box("Symbol", image.transform, Color.white, Sprites.For(Palette.SymbolFor(door.Color)));
+            Image symbol = UiFactory.Box("Symbol", image.transform, Color.white,
+                Skin.Pick("symbol_" + door.Color, Sprites.For(Palette.SymbolFor(door.Color))));
             UiFactory.Place(symbol.rectTransform, Vector2.zero, Vector2.one * (thickness * 0.8f));
         }
     }

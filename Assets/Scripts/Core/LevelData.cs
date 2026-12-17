@@ -28,6 +28,25 @@ namespace BlockOut.Core
     {
         public string id;
         public string color;
+
+        /// <summary>Top-left corner of the block's bounding box.</summary>
+        public int x;
+        public int y;
+
+        /// <summary>Size of a rectangular block in cells. Both default to 1 when left out.</summary>
+        public int w;
+        public int h;
+
+        /// <summary>
+        /// Any other shape: the occupied cells, relative to the top-left corner (x and y are at least 0).
+        /// When this is set it wins over w and h. Left out, the block is a plain rectangle.
+        /// </summary>
+        public CellData[] cells;
+    }
+
+    [Serializable]
+    public class CellData
+    {
         public int x;
         public int y;
     }

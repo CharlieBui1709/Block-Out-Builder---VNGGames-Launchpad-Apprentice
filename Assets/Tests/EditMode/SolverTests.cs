@@ -21,7 +21,7 @@ namespace BlockOut.Tests
         // this is where the new par is confirmed.
         [TestCase(1, 3)]
         [TestCase(2, 5)]
-        [TestCase(3, 8)]
+        [TestCase(3, 7)]
         [TestCase(4, 11)]
         [TestCase(5, 18)]
         public void Level_HasExpectedParAndIsSolvable(int id, int par)

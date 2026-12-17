@@ -3,16 +3,34 @@ using System.Collections.Generic;
 
 namespace BlockOut.Core
 {
+    /// <summary>What happens when a block is put at a position.</summary>
+    internal enum Fit
+    {
+        /// <summary>Every cell is on the board and free.</summary>
+        Free,
+
+        /// <summary>A cell hits a wall, another block, a door of another colour, or the edge of the board.</summary>
+        Blocked,
+
+        /// <summary>Some cells are outside the board, and all of them are inside doors of the block's colour.</summary>
+        Exit
+    }
+
     /// <summary>
     /// Rules and state for one level. Pure C#, no engine references, so it can be unit tested
     /// and reused by the solver.
     /// </summary>
     public sealed class Board
     {
+        private static readonly int[] StepX = { 0, 1, 0, -1 };
+        private static readonly int[] StepY = { -1, 0, 1, 0 };
+
         private readonly List<Block> _blocks = new List<Block>();
         private readonly Dictionary<string, Block> _blocksById = new Dictionary<string, Block>();
         private readonly List<Door> _doors = new List<Door>();
         private readonly HashSet<GridPos> _walls = new HashSet<GridPos>();
+        private readonly bool[] _wallAt;
+        private readonly int[] _occupant; // block index + 1 for each cell, 0 when empty
 
         public int Width { get; }
         public int Height { get; }
@@ -35,20 +53,18 @@ namespace BlockOut.Core
 
             Width = data.w;
             Height = data.h;
+            _wallAt = new bool[Width * Height];
+            _occupant = new int[Width * Height];
 
-            if (data.blocks != null)
+            if (data.walls != null)
             {
-                foreach (BlockData b in data.blocks)
+                foreach (WallData w in data.walls)
                 {
-                    if (_blocksById.ContainsKey(b.id))
-                        throw new ArgumentException("Duplicate block id: " + b.id);
-
-                    var block = new Block(b.id, b.color, new GridPos(b.x, b.y));
-                    if (!IsInside(block.Position))
-                        throw new ArgumentException("Block " + b.id + " is outside the board.");
-
-                    _blocks.Add(block);
-                    _blocksById.Add(b.id, block);
+                    var pos = new GridPos(w.x, w.y);
+                    if (!IsInside(pos))
+                        throw new ArgumentException("Wall at " + pos + " is outside the board.");
+                    _walls.Add(pos);
+                    _wallAt[pos.Y * Width + pos.X] = true;
                 }
             }
 
@@ -62,16 +78,46 @@ namespace BlockOut.Core
                 }
             }
 
-            if (data.walls != null)
+            if (data.blocks != null)
             {
-                foreach (WallData w in data.walls)
+                foreach (BlockData b in data.blocks)
                 {
-                    var pos = new GridPos(w.x, w.y);
-                    if (!IsInside(pos))
-                        throw new ArgumentException("Wall at " + pos + " is outside the board.");
-                    _walls.Add(pos);
+                    if (_blocksById.ContainsKey(b.id))
+                        throw new ArgumentException("Duplicate block id: " + b.id);
+
+                    var block = new Block(b.id, b.color, new GridPos(b.x, b.y), BuildCells(b)) { Index = _blocks.Count };
+                    if (Probe(block.Cells, block.Color, block.Index, block.Position, false) != Fit.Free)
+                        throw new ArgumentException("Block " + b.id + " does not fit at its start position.");
+
+                    _blocks.Add(block);
+                    _blocksById.Add(b.id, block);
+                    Place(block);
                 }
             }
+        }
+
+        private static List<GridPos> BuildCells(BlockData b)
+        {
+            var cells = new List<GridPos>();
+            if (b.cells != null && b.cells.Length > 0)
+            {
+                foreach (CellData c in b.cells)
+                {
+                    var cell = new GridPos(c.x, c.y);
+                    if (cells.Contains(cell))
+                        throw new ArgumentException("Block " + b.id + " lists the cell " + cell + " twice.");
+                    cells.Add(cell);
+                }
+
+                return cells;
+            }
+
+            int width = b.w > 0 ? b.w : 1;
+            int height = b.h > 0 ? b.h : 1;
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                    cells.Add(new GridPos(x, y));
+            return cells;
         }
 
         public Block GetBlock(string id)
@@ -88,6 +134,7 @@ namespace BlockOut.Core
                 return result;
 
             Block moved = _blocksById[blockId];
+            Lift(moved);
             if (result.Kind == MoveKind.Exited)
             {
                 moved.Exited = true;
@@ -96,6 +143,7 @@ namespace BlockOut.Core
             else
             {
                 moved.Position = result.To;
+                Place(moved);
             }
 
             MovesCount++;
@@ -103,10 +151,12 @@ namespace BlockOut.Core
         }
 
         /// <summary>
-        /// Works out what a drag would do, without changing the board. The block moves in a straight
-        /// line from its cell to the release cell. If the path is blocked, it stops on the last free
-        /// cell before the obstacle. A door of the same colour on the release cell takes the block
-        /// out of the board. A door of another colour stops the block in front of it.
+        /// Works out what a drag would do, without changing the board. <paramref name="release"/> is where
+        /// the block's top-left corner should end up. The block slides in a straight line towards it, one
+        /// cell at a time, and every cell it covers must be free. If the path is blocked, it stops on the
+        /// last free position before the obstacle. A cell may leave the board only through a door of the
+        /// block's colour, and then every cell outside the board must be inside such a door: a wide block
+        /// needs a wide door. The block leaves the board as soon as its first cell enters a door.
         /// </summary>
         public MoveResult Preview(string blockId, GridPos release)
         {
@@ -121,10 +171,6 @@ namespace BlockOut.Core
             if (release.X != from.X && release.Y != from.Y)
                 return MoveResult.Invalid(from, release);
 
-            // The release cell must be on the board or be a door cell.
-            if (!IsInside(release) && !TryGetDoorAt(release, out _))
-                return MoveResult.Invalid(from, release);
-
             int dx = Math.Sign(release.X - from.X);
             int dy = Math.Sign(release.Y - from.Y);
 
@@ -134,17 +180,10 @@ namespace BlockOut.Core
             {
                 p = new GridPos(p.X + dx, p.Y + dy);
 
-                if (TryGetDoorAt(p, out Door door))
-                {
-                    // A door cell lies outside the grid, so it can only be the end of the path.
-                    if (p.Equals(release) && door.Color == block.Color)
-                        return MoveResult.Exited(from, p);
-
-                    // Wrong colour: the door acts as a wall, so the block stops in front of it.
-                    break;
-                }
-
-                if (!IsInside(p) || IsOccupied(p, block))
+                Fit fit = Probe(block.Cells, block.Color, block.Index, p, false);
+                if (fit == Fit.Exit)
+                    return MoveResult.Exited(from, p);
+                if (fit == Fit.Blocked)
                     break;
 
                 landing = p;
@@ -155,13 +194,10 @@ namespace BlockOut.Core
             return landing.Equals(from) ? MoveResult.Blocked(from) : MoveResult.Moved(from, landing);
         }
 
-        private static readonly int[] StepX = { 0, 1, 0, -1 };
-        private static readonly int[] StepY = { -1, 0, 1, 0 };
-
         /// <summary>
-        /// Lists every distinct result a block can reach with one drag: each free cell along the four
+        /// Lists every distinct result a block can reach with one drag: each free position along the four
         /// straight lines, plus leaving through a door of its colour. It matches what
-        /// <see cref="Preview"/> returns for each of those release cells, in one pass.
+        /// <see cref="Preview"/> returns for each of those release positions, in one pass.
         /// </summary>
         public void CollectMoves(Block block, List<MoveResult> moves)
         {
@@ -175,34 +211,20 @@ namespace BlockOut.Core
                 {
                     p = new GridPos(p.X + StepX[d], p.Y + StepY[d]);
 
-                    if (TryGetDoorAt(p, out Door door))
+                    Fit fit = Probe(block.Cells, block.Color, block.Index, p, false);
+                    if (fit == Fit.Exit)
                     {
-                        if (door.Color == block.Color)
-                            moves.Add(MoveResult.Exited(from, p));
+                        moves.Add(MoveResult.Exited(from, p));
                         break;
                     }
 
-                    if (!IsInside(p) || IsOccupied(p, block)) break;
+                    if (fit == Fit.Blocked) break;
                     moves.Add(MoveResult.Moved(from, p));
                 }
             }
         }
 
         public bool IsInside(GridPos p) => p.X >= 0 && p.X < Width && p.Y >= 0 && p.Y < Height;
-
-        private bool IsOccupied(GridPos p, Block moving)
-        {
-            if (_walls.Contains(p))
-                return true;
-
-            foreach (Block other in _blocks)
-            {
-                if (other != moving && !other.Exited && other.Position.Equals(p))
-                    return true;
-            }
-
-            return false;
-        }
 
         public bool IsWall(GridPos p) => _walls.Contains(p);
 
@@ -220,6 +242,66 @@ namespace BlockOut.Core
 
             door = null;
             return false;
+        }
+
+        /// <summary>
+        /// Checks a shape at a position. With <paramref name="ignoreBlocks"/> only walls, doors and the
+        /// edge of the board count, which the solver uses for its lower bound.
+        /// </summary>
+        internal Fit Probe(IReadOnlyList<GridPos> cells, string color, int selfIndex, GridPos anchor, bool ignoreBlocks)
+        {
+            bool outside = false;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                var p = new GridPos(anchor.X + cells[i].X, anchor.Y + cells[i].Y);
+                if (IsInside(p))
+                {
+                    int index = p.Y * Width + p.X;
+                    if (_wallAt[index]) return Fit.Blocked;
+                    if (!ignoreBlocks)
+                    {
+                        int other = _occupant[index];
+                        if (other != 0 && other != selfIndex + 1) return Fit.Blocked;
+                    }
+                }
+                else
+                {
+                    if (!TryGetDoorAt(p, out Door door) || door.Color != color) return Fit.Blocked;
+                    outside = true;
+                }
+            }
+
+            return outside ? Fit.Exit : Fit.Free;
+        }
+
+        /// <summary>
+        /// Puts every block where the state says (a top-left cell index, or -1 for a block that has left).
+        /// The solver uses this to jump between states without going through <see cref="Drag"/>.
+        /// </summary>
+        internal void LoadAnchors(int[] anchors)
+        {
+            Array.Clear(_occupant, 0, _occupant.Length);
+            for (int i = 0; i < _blocks.Count; i++)
+            {
+                Block block = _blocks[i];
+                block.Exited = anchors[i] < 0;
+                if (block.Exited) continue;
+
+                block.Position = new GridPos(anchors[i] % Width, anchors[i] / Width);
+                Place(block);
+            }
+        }
+
+        private void Place(Block block)
+        {
+            foreach (GridPos c in block.Cells)
+                _occupant[(block.Position.Y + c.Y) * Width + block.Position.X + c.X] = block.Index + 1;
+        }
+
+        private void Lift(Block block)
+        {
+            foreach (GridPos c in block.Cells)
+                _occupant[(block.Position.Y + c.Y) * Width + block.Position.X + c.X] = 0;
         }
 
         private bool CoversCell(Door d, GridPos p)

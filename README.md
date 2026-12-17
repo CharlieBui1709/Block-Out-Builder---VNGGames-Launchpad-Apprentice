@@ -13,7 +13,7 @@ Kéo khối bằng chuột. Khối dừng ở ô trống cuối cùng trước v
 - Chơi lại: nút ở HUD.
 
 ## Thêm màn
-Màn nằm trong `Assets/Levels/Resources/levels.json`, trong mảng `levels`. Thêm màn 6 bằng cách thêm một phần tử vào mảng, không cần sửa code.
+Màn nằm trong `Assets/Levels/Resources/levels.json`, trong mảng `levels`. Thêm màn 6 bằng cách thêm một phần tử vào mảng, không cần sửa code. Khối mặc định là 1×1. Khối chữ nhật thêm `w` và `h`, hình khác (như chữ L) thêm danh sách `cells` là các ô tương đối so với góc trên trái. Cửa rộng nhiều ô bằng `from` và `to`. Một khối chỉ thoát khi mọi ô của nó nằm ngoài lưới đều nằm trong cửa cùng màu, nên khối rộng cần cửa rộng.
 
 ## Solver
 Menu `Tools > Block Out > Verify Levels` kiểm tra từng màn có giải được không và số nước tối thiểu.
