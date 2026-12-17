@@ -93,7 +93,26 @@ namespace BlockOut.Editor
         {
             if (!Touches(imported) && !Touches(deleted) && !Touches(moved) && !Touches(movedFrom)) return;
 
-            EditorApplication.delayCall += RebuildIndex;
+            ScheduleRebuild();
+        }
+
+        // Rebuilds once, on the next editor tick, however many files arrived together. EditorApplication.update is used
+        // rather than delayCall because delayCall waits for the editor window to repaint, which it may not for a long time.
+        private static bool _rebuildScheduled;
+
+        private static void ScheduleRebuild()
+        {
+            if (_rebuildScheduled) return;
+
+            _rebuildScheduled = true;
+            EditorApplication.update += RebuildOnce;
+        }
+
+        private static void RebuildOnce()
+        {
+            EditorApplication.update -= RebuildOnce;
+            _rebuildScheduled = false;
+            RebuildIndex();
         }
 
         private static bool Touches(string[] paths)

@@ -10,37 +10,28 @@ using UnityEngine.UI;
 namespace BlockOut.View
 {
     /// <summary>
-    /// Runs the game: loads levels from data, builds the board, turns drags into moves, keeps the
-    /// timer and shows the win and lose screens. All rules live in <see cref="Board"/>.
+    /// Everything the player sees: the four canvases, the HUD, the board drawn from a <see cref="Board"/>, the
+    /// countdown, the message line and the win, lose and pause cards. It decides nothing about the game: the
+    /// <see cref="GameManager"/> tells it what to show, and it tells the manager nothing back except through the
+    /// buttons and the blocks' pointer events.
     /// </summary>
-    public sealed class GameController : MonoBehaviour
+    public sealed class UiManager : MonoBehaviour
     {
-        private enum State { Countdown, Playing, Paused, Won, Lost }
-
-        private enum Axis { None, Horizontal, Vertical }
-
         private const float BoardArea = 860f;
         private const float BoardY = -85f; // the board sits a little lower to leave room for the HUD
         private const float DoorThickness = 0.6f; // in cells: the width of the board's rim, which the doors fill edge to edge
         private const float FrameArtBorder = 40f;  // the frame sprite's rim at the top and sides, in canvas pixels
         private const float FrameArtLip = 47f;     // and at the bottom, where the dark lip is
-        private const float AxisThreshold = 0.25f; // in cells
-        private const float CountdownSeconds = 3f;
         private static readonly Color SymbolTint = new Color(1f, 1f, 1f, 0.78f); // the colour-blind marks
 
-        private LevelData[] _levels;
-        private int _levelIndex;
-        private Board _board;
-        private State _state;
-        private float _timeLeft;
-        private float _countdown;
+        private GameManager _game; // gets the pointer events of the blocks
+        private Board _board;      // the board that is on screen
         private float _toastLeft;
-        private float _winDelay;
         private float _cell;
+        private int _shownDigit;
 
         private readonly Dictionary<string, BlockView> _views = new Dictionary<string, BlockView>();
         private readonly List<DoorView> _doorViews = new List<DoorView>();
-        private int _lastDigit;
 
         private sealed class DoorView
         {
@@ -87,53 +78,103 @@ namespace BlockOut.View
         private Image _originMark;
         private GameObject _overlay;
 
-        private BlockView _dragView;
-        private int _dragPointer;
-        private Axis _axis;
-        private Vector2 _pressPoint;
-        private GridPos _release;
-        private GridPos _wanted;
+        // ---------- What the GameManager can ask for ----------
 
-        private void Start()
+        public Button RestartButton => _restartButton;
+
+        public Button PauseButton => _pauseButton;
+
+        /// <summary>
+        /// Gets the screen ready for play: builds it if the scene was not prepared in the editor, puts the art on it,
+        /// and gives the input system its default actions (a saved scene cannot keep those).
+        /// </summary>
+        public void Init(GameManager game)
         {
-            if (_root == null) BuildScreen(); // the scene was not prepared in the editor
+            _game = game;
+            if (_root == null) BuildScreen();
             if (_overlayRoot == null) _overlayRoot = _root; // a scene saved before the overlay canvas existed
-            WireScreen();
-
-            if (!LoadLevels())
-            {
-                _state = State.Lost;
-                _toastText.text = "levels.json is missing or empty";
-                _toastLeft = float.MaxValue;
-                return;
-            }
-
-            StartLevel(0);
-        }
-
-        private bool LoadLevels()
-        {
-            TextAsset asset = Resources.Load<TextAsset>("levels");
-            LevelsFile file = asset != null ? JsonUtility.FromJson<LevelsFile>(asset.text) : null;
-            if (file == null || file.levels == null || file.levels.Length == 0) return false;
-
-            _levels = file.levels;
-            return true;
-        }
-
-        // Things a saved scene cannot keep: button listeners and the default input actions.
-        private void WireScreen()
-        {
-            _restartButton.onClick.RemoveAllListeners();
-            _restartButton.onClick.AddListener(Restart);
-            _pauseButton.onClick.RemoveAllListeners();
-            _pauseButton.onClick.AddListener(Pause);
 
             ApplySkin();
 
             var module = FindAnyObjectByType<InputSystemUIInputModule>();
             if (module != null && module.actionsAsset == null) module.AssignDefaultActions();
         }
+
+        public void SetLevel(int index, int count)
+        {
+            _levelText.text = "Level " + (index + 1) + "/" + count;
+        }
+
+        /// <summary>Draws a new board and clears the old one, along with any leftover timer scale.</summary>
+        public void ShowBoard(Board board)
+        {
+            _board = board;
+            BuildBoard();
+            _timerText.rectTransform.localScale = Vector3.one;
+        }
+
+        public void ShowCountdown()
+        {
+            _shownDigit = 0;
+            _countdownText.gameObject.SetActive(true);
+        }
+
+        /// <summary>Shows the digit of the 3-2-1; a new digit pops in larger and settles.</summary>
+        public void SetCountdown(int digit)
+        {
+            if (digit != _shownDigit)
+            {
+                _shownDigit = digit;
+                _countdownText.rectTransform.localScale = Vector3.one * 1.5f;
+            }
+
+            _countdownText.text = digit.ToString();
+        }
+
+        public void HideCountdown()
+        {
+            _countdownText.gameObject.SetActive(false);
+        }
+
+        /// <summary>A short message under the board ("Blocked", "Too wide"). It fades after a moment.</summary>
+        public void Toast(string message)
+        {
+            _toastText.text = message;
+            _toastLeft = 1.2f;
+        }
+
+        /// <summary>A message that stays, for something that went wrong in the data.</summary>
+        public void ToastForever(string message)
+        {
+            _toastText.text = message;
+            _toastLeft = float.MaxValue;
+        }
+
+        public void ClearToast()
+        {
+            _toastLeft = 0f;
+            _toastText.text = "";
+        }
+
+        // The countdown number settling, and the message line coming and going. Everything else only changes on request.
+        private void Update()
+        {
+            if (_toastLeft > 0f)
+            {
+                _toastLeft -= Time.deltaTime;
+                if (_toastLeft <= 0f) _toastText.text = "";
+            }
+
+            if (_toastPlate != null) _toastPlate.gameObject.SetActive(!string.IsNullOrEmpty(_toastText.text));
+
+            if (_countdownText != null && _countdownText.gameObject.activeSelf)
+            {
+                RectTransform rect = _countdownText.rectTransform;
+                rect.localScale = Vector3.Lerp(rect.localScale, Vector3.one, 1f - Mathf.Exp(-14f * Time.deltaTime));
+            }
+        }
+
+        // ---------- The screen itself ----------
 
         // Puts the hand-drawn art on the fixed screen objects. It runs in the editor when the scene is
         // built and again at start-up, so it must be safe to run twice.
@@ -274,102 +315,14 @@ namespace BlockOut.View
             UiFactory.Place(image.rectTransform, Vector2.zero, Vector2.one * size);
         }
 
-        // ---------- Level ----------
-
-        private void StartLevel(int index)
+        /// <summary>
+        /// Updates the numbers, the timer plate and its bar. <paramref name="playing"/> lets the number beat in the last
+        /// tenth of the time; a paused or finished game holds it still.
+        /// </summary>
+        public void RefreshHud(float timeLeft, float totalTime, int moves, int par, bool playing)
         {
-            CancelDrag();
-            CloseOverlay();
-            _levelIndex = index;
-            LevelData level = _levels[index];
-
-            try
-            {
-                _board = new Board(level);
-            }
-            catch (ArgumentException error)
-            {
-                Debug.LogError("Level " + level.id + ": " + error.Message);
-                _state = State.Lost;
-                _toastText.text = "Level " + level.id + " has bad data: " + error.Message;
-                _toastLeft = float.MaxValue;
-                return;
-            }
-
-            BuildBoard();
-
-            _timeLeft = level.time;
-            _countdown = CountdownSeconds;
-            _lastDigit = 0;
-            _timerText.rectTransform.localScale = Vector3.one;
-            _winDelay = 0f;
-            _toastLeft = 0f;
-            _state = State.Countdown;
-            _levelText.text = "Level " + (index + 1) + "/" + _levels.Length;
-            _countdownText.gameObject.SetActive(true);
-            RefreshHud();
-        }
-
-        private void Restart()
-        {
-            if (_levels != null) StartLevel(_levelIndex);
-        }
-
-        // ---------- Loop ----------
-
-        private void Update()
-        {
-            if (_toastLeft > 0f)
-            {
-                _toastLeft -= Time.deltaTime;
-                if (_toastLeft <= 0f) _toastText.text = "";
-            }
-
-            if (_toastPlate != null) _toastPlate.gameObject.SetActive(!string.IsNullOrEmpty(_toastText.text));
-
-            if (_state == State.Countdown)
-            {
-                _countdown -= Time.deltaTime;
-                int digit = Mathf.Max(1, Mathf.CeilToInt(_countdown));
-                RectTransform countdownRect = _countdownText.rectTransform;
-                if (digit != _lastDigit)
-                {
-                    _lastDigit = digit;
-                    countdownRect.localScale = Vector3.one * 1.5f; // each number pops, then settles
-                }
-
-                _countdownText.text = digit.ToString();
-                countdownRect.localScale = Vector3.Lerp(countdownRect.localScale, Vector3.one,
-                    1f - Mathf.Exp(-14f * Time.deltaTime));
-                if (_countdown <= 0f)
-                {
-                    _countdownText.gameObject.SetActive(false);
-                    _state = State.Playing;
-                }
-            }
-            else if (_state == State.Playing)
-            {
-                _timeLeft -= Time.deltaTime;
-                if (_timeLeft <= 0f)
-                {
-                    _timeLeft = 0f;
-                    Lose();
-                }
-
-                RefreshHud();
-            }
-            else if (_state == State.Won && _winDelay > 0f)
-            {
-                _winDelay -= Time.deltaTime;
-                if (_winDelay <= 0f) ShowWin();
-            }
-        }
-
-        private void RefreshHud()
-        {
-            int seconds = Mathf.CeilToInt(_timeLeft);
-            float total = _levels[_levelIndex].time;
-            float ratio = total > 0f ? Mathf.Clamp01(_timeLeft / total) : 0f;
+            int seconds = Mathf.CeilToInt(timeLeft);
+            float ratio = totalTime > 0f ? Mathf.Clamp01(timeLeft / totalTime) : 0f;
             Color color = ratio < 0.1f ? Palette.Danger : ratio < 0.3f ? Palette.Warning : Color.white;
 
             _timerText.text = seconds.ToString("00"); // seconds only, as in the mockup: 72, 21, 07
@@ -381,7 +334,6 @@ namespace BlockOut.View
                 if (icon != null) _timerIcon.sprite = icon;
             }
 
-            int par = _levels[_levelIndex].par;
             if (_parText != null) _parText.text = par > 0 ? "Par " + par : "";
 
             // With the art, urgency shows in the picture: a yellow ring round the plate and a yellow bar below 30%,
@@ -413,103 +365,62 @@ namespace BlockOut.View
             _timerFill.rectTransform.sizeDelta = new Vector2(fillWidth, BarHeight);
 
             // In the last tenth of the time the number beats gently.
-            float beat = ratio < 0.1f && _state == State.Playing ? 1f + 0.06f * Mathf.Abs(Mathf.Sin(Time.time * 4f)) : 1f;
+            float beat = ratio < 0.1f && playing ? 1f + 0.06f * Mathf.Abs(Mathf.Sin(Time.time * 4f)) : 1f;
             _timerText.rectTransform.localScale = Vector3.one * beat;
-            _movesText.text = "Moves " + _board.MovesCount;
+            _movesText.text = "Moves " + moves;
         }
 
-        // ---------- Dragging ----------
+        // ---------- The board, for the dragging the GameManager does ----------
 
-        public void BeginDrag(BlockView view, PointerEventData eventData)
+        /// <summary>The pixel size of one cell on the current board.</summary>
+        public float CellSize => _cell;
+
+        /// <summary>Where a pointer is, in the board's own coordinates.</summary>
+        public Vector2 ToBoard(PointerEventData eventData)
         {
-            if (_state != State.Playing || _dragView != null) return;
-            if (eventData.button != PointerEventData.InputButton.Left) return;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                _boardRect, eventData.position, eventData.pressEventCamera, out Vector2 local);
+            return local;
+        }
 
-            Block block = _board.GetBlock(view.Id);
-            if (block.Exited) return;
+        private Vector2 CellCentre(GridPos p)
+        {
+            return new Vector2(
+                (p.X - (_board.Width - 1) * 0.5f) * _cell,
+                ((_board.Height - 1) * 0.5f - p.Y) * _cell);
+        }
 
-            _dragView = view;
-            _dragPointer = eventData.pointerId;
-            _axis = Axis.None;
-            _pressPoint = ToBoard(eventData);
-            _release = _wanted = block.Position;
+        // Where the middle of a block's bounding box is when its top-left corner is at the given cell.
+        public Vector2 BlockCentre(Block b, GridPos anchor)
+        {
+            return new Vector2(
+                (anchor.X + (b.Width - 1) * 0.5f - (_board.Width - 1) * 0.5f) * _cell,
+                ((_board.Height - 1) * 0.5f - (anchor.Y + (b.Height - 1) * 0.5f)) * _cell);
+        }
 
-            view.SetLifted(true);
+        // Where a cell of a block sits relative to the middle of its bounding box.
+        private Vector2 LocalCentre(Block b, GridPos cell)
+        {
+            return new Vector2(
+                (cell.X - (b.Width - 1) * 0.5f) * _cell,
+                ((b.Height - 1) * 0.5f - cell.Y) * _cell);
+        }
+
+        /// <summary>The faint shape left behind while a block is dragged.</summary>
+        public void ShowOrigin(Block block)
+        {
             _originMark.rectTransform.anchoredPosition = BlockCentre(block, block.Position);
             _originMark.rectTransform.sizeDelta = new Vector2(block.Width * _cell - 8f, block.Height * _cell - 8f);
             _originMark.gameObject.SetActive(true);
         }
 
-        public void ContinueDrag(BlockView view, PointerEventData eventData)
+        public void HideOrigin()
         {
-            if (view != _dragView || eventData.pointerId != _dragPointer) return;
-
-            Block block = _board.GetBlock(view.Id);
-            Vector2 delta = (ToBoard(eventData) - _pressPoint) / _cell;
-            float dx = delta.x;
-            float dy = -delta.y; // grid rows grow downwards
-
-            // Straight drags only: pick an axis once, and free it again near the start cell.
-            if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) < AxisThreshold)
-                _axis = Axis.None;
-            else if (_axis == Axis.None)
-                _axis = Mathf.Abs(dx) >= Mathf.Abs(dy) ? Axis.Horizontal : Axis.Vertical;
-
-            int x = block.Position.X + (_axis == Axis.Horizontal ? Mathf.RoundToInt(dx) : 0);
-            int y = block.Position.Y + (_axis == Axis.Vertical ? Mathf.RoundToInt(dy) : 0);
-
-            // The doors sit one cell outside the grid, so a block may be dragged until it is fully outside.
-            _wanted = new GridPos(
-                Mathf.Clamp(x, -block.Width, _board.Width),
-                Mathf.Clamp(y, -block.Height, _board.Height));
-            _release = _wanted;
-
-            MoveResult preview = _board.Preview(view.Id, _release);
-            view.MoveTo(BlockCentre(block, preview.Kind == MoveKind.Invalid ? block.Position : preview.To));
-        }
-
-        public void EndDrag(BlockView view, PointerEventData eventData)
-        {
-            if (view != _dragView || eventData.pointerId != _dragPointer) return;
-
-            _dragView = null;
             _originMark.gameObject.SetActive(false);
-            view.SetLifted(false);
-
-            Block block = _board.GetBlock(view.Id);
-            string stopMessage = _board.IsStoppedByNarrowDoor(view.Id, _release) ? "Too wide" : "Blocked";
-            MoveResult result = _board.Drag(view.Id, _release);
-            switch (result.Kind)
-            {
-                case MoveKind.Exited:
-                    view.Exit(BlockCentre(block, result.To));
-                    PulseDoorFor(block, result.To);
-                    break;
-                case MoveKind.Moved:
-                    view.MoveTo(BlockCentre(block, result.To));
-                    if (result.To != _wanted) Toast(stopMessage);
-                    break;
-                case MoveKind.Blocked:
-                    view.MoveTo(BlockCentre(block, result.From));
-                    view.Shake();
-                    Toast(stopMessage);
-                    break;
-                default:
-                    view.MoveTo(BlockCentre(block, block.Position));
-                    break;
-            }
-
-            RefreshHud();
-
-            if (_board.IsWon)
-            {
-                _state = State.Won;
-                _winDelay = 0.4f; // let the last block leave first
-            }
         }
 
         // The door a block leaves through gives a short pulse.
-        private void PulseDoorFor(Block b, GridPos anchor)
+        public void PulseDoor(Block b, GridPos anchor)
         {
             foreach (GridPos c in b.Cells)
             {
@@ -526,113 +437,46 @@ namespace BlockOut.View
             }
         }
 
-        private void CancelDrag()
-        {
-            if (_dragView == null) return;
+        // ---------- The pause, loss and win cards ----------
 
-            Block dragged = _board.GetBlock(_dragView.Id);
-            _dragView.SetLifted(false);
-            _dragView.MoveTo(BlockCentre(dragged, dragged.Position));
-            _dragView = null;
-            _originMark.gameObject.SetActive(false);
+        public void ShowPause(Action onResume, Action onRestart)
+        {
+            ShowOverlay(CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", onResume, "Restart", onRestart);
         }
 
-        private Vector2 ToBoard(PointerEventData eventData)
+        /// <summary>"7 / 10 blocks out" with a bar under it, so the player sees how far they got.</summary>
+        public void ShowLose(int blocksOut, int blocksTotal, Action onRetry)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                _boardRect, eventData.position, eventData.pressEventCamera, out Vector2 local);
-            return local;
+            ShowOverlay(CardKind.Lose, -1, "Time's up", new[] { new CardRow("", blocksOut + " / " + blocksTotal + " blocks out") },
+                blocksTotal > 0 ? (float)blocksOut / blocksTotal : 0f, "Retry", onRetry, null, null);
         }
 
-        private Vector2 CellCentre(GridPos p)
+        /// <summary>
+        /// The win card: the move count climbs up from 0, and the stars light one by one. <paramref name="stars"/> is
+        /// 1 to 3. A card for the last level offers "Play again" instead of "Next level".
+        /// </summary>
+        public void ShowWin(int moves, int par, int timeLeft, int stars, bool perfect, bool hasNextLevel,
+            Action onNext, Action onReplay)
         {
-            return new Vector2(
-                (p.X - (_board.Width - 1) * 0.5f) * _cell,
-                ((_board.Height - 1) * 0.5f - p.Y) * _cell);
-        }
-
-        // Where the middle of a block's bounding box is when its top-left corner is at the given cell.
-        private Vector2 BlockCentre(Block b, GridPos anchor)
-        {
-            return new Vector2(
-                (anchor.X + (b.Width - 1) * 0.5f - (_board.Width - 1) * 0.5f) * _cell,
-                ((_board.Height - 1) * 0.5f - (anchor.Y + (b.Height - 1) * 0.5f)) * _cell);
-        }
-
-        // Where a cell of a block sits relative to the middle of its bounding box.
-        private Vector2 LocalCentre(Block b, GridPos cell)
-        {
-            return new Vector2(
-                (cell.X - (b.Width - 1) * 0.5f) * _cell,
-                ((b.Height - 1) * 0.5f - cell.Y) * _cell);
-        }
-
-        // ---------- Screens ----------
-
-        private void Toast(string message)
-        {
-            _toastText.text = message;
-            _toastLeft = 1.2f;
-        }
-
-        private void Pause()
-        {
-            if (_state != State.Playing) return;
-
-            CancelDrag();
-            _state = State.Paused;
-            ShowOverlay(CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", () =>
-            {
-                CloseOverlay();
-                _state = State.Playing;
-            }, "Restart", Restart);
-        }
-
-        private void Lose()
-        {
-            CancelDrag();
-            _state = State.Lost;
-            int total = _board.Blocks.Count;
-            int exited = _board.ExitedCount;
-
-            // The card says how far you got: "7 / 10 blocks out" with a bar under it.
-            ShowOverlay(CardKind.Lose, -1, "Time's up", new[] { new CardRow("", exited + " / " + total + " blocks out") },
-                total > 0 ? (float)exited / total : 0f, "Retry", Restart, null, null);
-        }
-
-        private void ShowWin()
-        {
-            LevelData level = _levels[_levelIndex];
-            int moves = _board.MovesCount;
-            int timeLeft = Mathf.CeilToInt(_timeLeft);
-            bool perfect = level.par > 0 && moves <= level.par;
-
-            // The move count climbs up from 0 when the card appears.
-            string MovesText(int shownMoves) => shownMoves + (level.par > 0 ? " (par " + level.par + ")" : "");
+            string MovesText(int shown) => shown + (par > 0 ? " (par " + par + ")" : "");
             var rows = new[] { new CardRow("Moves", MovesText(0)), new CardRow("Time left", timeLeft + "s") };
 
-            // Three stars for matching the par, two for up to three moves over it, one for finishing at all.
-            int earned = level.par <= 0 || moves <= level.par ? 3 : moves <= level.par + 3 ? 2 : 1;
-
-            Text movesValue;
-            if (_levelIndex + 1 < _levels.Length)
-                movesValue = ShowOverlay(CardKind.Win, earned, perfect ? "Perfect!" : "Level clear!", rows, -1f, "Next level",
-                    () => StartLevel(_levelIndex + 1), "Replay", Restart);
-            else
-                movesValue = ShowOverlay(CardKind.Win, earned, "All levels clear!", rows, -1f, "Play again", () => StartLevel(0), "Replay", Restart);
+            string title = !hasNextLevel ? "All levels clear!" : perfect ? "Perfect!" : "Level clear!";
+            Text movesValue = ShowOverlay(CardKind.Win, stars, title, rows, -1f, hasNextLevel ? "Next level" : "Play again",
+                onNext, "Replay", onReplay);
 
             StartCoroutine(UiTween.CountUp(movesValue, MovesText, moves, 0.5f));
 
             // The card was built with the earned stars already lit. Put them out, then light them one by one.
             Transform card = movesValue.transform.parent.parent;
-            var stars = new List<Image>();
+            var starImages = new List<Image>();
             for (int i = 0; i < 3; i++)
             {
                 Transform star = card.Find("Star" + i);
-                if (star != null) stars.Add(star.GetComponent<Image>());
+                if (star != null) starImages.Add(star.GetComponent<Image>());
             }
 
-            if (stars.Count > 0) StartCoroutine(RevealStars(stars, earned));
+            if (starImages.Count > 0) StartCoroutine(RevealStars(starImages, stars));
         }
 
         private IEnumerator RevealStars(List<Image> stars, int earned)
@@ -646,6 +490,7 @@ namespace BlockOut.View
             {
                 if (stars[i] == null) yield break; // the card was closed meanwhile
                 stars[i].sprite = lit;
+                Sfx.Play(SfxId.StarLit);
                 StartCoroutine(UiTween.Pulse(stars[i].rectTransform, 1.4f, 0.28f));
                 yield return new WaitForSeconds(0.2f);
             }
@@ -764,12 +609,12 @@ namespace BlockOut.View
 
             // The main action is green and the second one blue.
             UiFactory.Button("Primary", card.transform, primary, new Vector2(0f, primaryY), new Vector2(360f, 90f),
-                () => onPrimary?.Invoke(), "green");
+                () => Pressed(onPrimary), "green");
 
             if (secondary != null)
             {
                 UiFactory.Button("Secondary", card.transform, secondary, new Vector2(0f, secondaryY),
-                    new Vector2(360f, 80f), () => onSecondary?.Invoke(), "blue");
+                    new Vector2(360f, 80f), () => Pressed(onSecondary), "blue");
             }
 
             return firstValue;
@@ -824,7 +669,14 @@ namespace BlockOut.View
             rect.sizeDelta = new Vector2(Mathf.Max(height, width * Mathf.Clamp01(ratio)), height);
         }
 
-        private void CloseOverlay()
+        // A card button was pressed: the click sound, then what the button does.
+        private static void Pressed(Action action)
+        {
+            Sfx.Play(SfxId.ButtonClick);
+            action?.Invoke();
+        }
+
+        public void CloseOverlay()
         {
             if (_overlay == null) return;
 
@@ -907,17 +759,16 @@ namespace BlockOut.View
         /// Editor only: fills the saved scene with a sample of what Play mode draws, namely the last level on the
         /// board, the HUD numbers and a hidden sample of the result card. Play mode clears and rebuilds all of it.
         /// </summary>
-        public void BuildPreview(int levelIndex = -1)
+        public void BuildPreview(LevelData[] levels, int levelIndex = -1)
         {
-            if (_root == null || !LoadLevels()) return;
+            if (_root == null || levels == null || levels.Length == 0) return;
 
-            _levelIndex = levelIndex >= 0 && levelIndex < _levels.Length ? levelIndex : _levels.Length - 1;
-            _board = new Board(_levels[_levelIndex]);
+            int index = levelIndex >= 0 && levelIndex < levels.Length ? levelIndex : levels.Length - 1;
+            _board = new Board(levels[index]);
             BuildBoard();
 
-            _timeLeft = _levels[_levelIndex].time;
-            _levelText.text = "Level " + (_levelIndex + 1) + "/" + _levels.Length;
-            RefreshHud();
+            SetLevel(index, levels.Length);
+            RefreshHud(levels[index].time, levels[index].time, 0, levels[index].par, false);
 
             for (int i = _overlayRoot.childCount - 1; i >= 0; i--)
                 DestroyImmediate(_overlayRoot.GetChild(i).gameObject);
@@ -1094,7 +945,7 @@ namespace BlockOut.View
             UiFactory.Place(symbol.rectTransform, LocalCentre(b, middle), Vector2.one * (_cell * 0.45f));
 
             var view = root.gameObject.AddComponent<BlockView>();
-            view.Init(this, b.Id, BlockCentre(b, b.Position), _cell);
+            view.Init(_game, b.Id, BlockCentre(b, b.Position), _cell);
             return view;
         }
 

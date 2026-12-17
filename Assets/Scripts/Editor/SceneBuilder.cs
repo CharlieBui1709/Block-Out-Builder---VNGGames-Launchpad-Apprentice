@@ -1,3 +1,4 @@
+using BlockOut.Core;
 using BlockOut.View;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -6,36 +7,67 @@ using UnityEngine;
 namespace BlockOut.Editor
 {
     /// <summary>
-    /// Puts the game into the open scene as normal objects, so the Hierarchy shows them in Edit mode.
+    /// Puts the game into the open scene as normal objects, so the Hierarchy shows them in Edit mode:
+    /// a Managers object holding the GameManager, UiManager and SfxManager, and the UI with its four canvases.
     /// </summary>
     public static class SceneBuilder
     {
         /// <summary>
-        /// Rebuilds BlockOutGame (logic) and UI (four canvases) from code, with the art in Resources/Skin and a
-        /// sample level on the board. Safe to run again after changing the art: it replaces the old objects.
+        /// Rebuilds the managers and the UI from code, with the art in Assets/UI and a sample level on the board.
+        /// Safe to run again after changing the art: it replaces the old objects.
         /// </summary>
         [MenuItem("Tools/Block Out/Build Game Scene")]
         public static void Build()
         {
-            foreach (GameController old in Object.FindObjectsByType<GameController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                Undo.DestroyObjectImmediate(old.gameObject);
+            // Old objects: this layout, and the single BlockOutGame object an earlier version used.
+            DestroyNamed("Managers");
+            DestroyNamed("BlockOutGame");
+            DestroyNamed("UI");
 
-            GameObject oldUi = GameObject.Find("UI");
-            if (oldUi != null && oldUi.GetComponentInChildren<Canvas>(true) != null)
-                Undo.DestroyObjectImmediate(oldUi);
-
-            var root = new GameObject("BlockOutGame");
+            var root = new GameObject("Managers");
             Undo.RegisterCreatedObjectUndo(root, "Build Block Out game");
 
-            var controller = root.AddComponent<GameController>();
-            controller.BuildScreen();
-            controller.BuildPreview();
+            var uiObject = new GameObject("UiManager");
+            uiObject.transform.SetParent(root.transform, false);
+            var ui = uiObject.AddComponent<UiManager>();
 
-            EditorUtility.SetDirty(controller);
+            var gameObject = new GameObject("GameManager");
+            gameObject.transform.SetParent(root.transform, false);
+            var game = gameObject.AddComponent<GameManager>();
+
+            var sfxObject = new GameObject("SfxManager");
+            sfxObject.transform.SetParent(root.transform, false);
+            sfxObject.AddComponent<SfxManager>();
+
+            // The GameManager keeps a saved reference to the UiManager.
+            var serialized = new SerializedObject(game);
+            serialized.FindProperty("_ui").objectReferenceValue = ui;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            ui.BuildScreen();
+            ui.BuildPreview(LoadLevels());
+
+            EditorUtility.SetDirty(game);
+            EditorUtility.SetDirty(ui);
             EditorSceneManager.MarkSceneDirty(root.scene);
             EditorSceneManager.SaveScene(root.scene);
             Selection.activeObject = root;
-            Debug.Log("Built BlockOutGame and UI in " + root.scene.name + " and saved the scene.");
+            Debug.Log("Built Managers and UI in " + root.scene.name + " and saved the scene.");
+        }
+
+        // The levels, for the sample board shown in the editor.
+        private static LevelData[] LoadLevels()
+        {
+            var asset = Resources.Load<TextAsset>("levels");
+            LevelsFile file = asset != null ? JsonUtility.FromJson<LevelsFile>(asset.text) : null;
+            return file != null ? file.levels : null;
+        }
+
+        private static void DestroyNamed(string name)
+        {
+            GameObject found;
+            while ((found = GameObject.Find(name)) != null)
+                Undo.DestroyObjectImmediate(found);
         }
     }
 }

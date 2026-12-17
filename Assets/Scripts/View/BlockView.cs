@@ -14,7 +14,7 @@ namespace BlockOut.View
         private const float ShakeSeconds = 0.25f;
         private const float SquashSeconds = 0.12f;
 
-        private GameController _game;
+        private GameManager _game;
         private RectTransform _rect;
         private CanvasGroup _group;
         private float _cell;
@@ -30,7 +30,7 @@ namespace BlockOut.View
 
         public string Id { get; private set; }
 
-        public void Init(GameController game, string id, Vector2 position, float cell)
+        public void Init(GameManager game, string id, Vector2 position, float cell)
         {
             _game = game;
             Id = id;
