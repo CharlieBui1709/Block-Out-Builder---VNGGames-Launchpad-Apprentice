@@ -56,7 +56,7 @@
         { "id": "greenDot", "color": "green", "x": 5, "y": 3 }
       ],
       "doors": [
-        { "side": "top", "from": 1, "to": 1, "color": "red" },
+        { "side": "top", "from": 1, "to": 2, "color": "red" },
         { "side": "left", "from": 1, "to": 1, "color": "yellow" },
         { "side": "right", "from": 2, "to": 3, "color": "blue" },
         { "side": "bottom", "from": 5, "to": 5, "color": "green" }

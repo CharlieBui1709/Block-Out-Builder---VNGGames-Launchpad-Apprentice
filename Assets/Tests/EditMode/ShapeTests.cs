@@ -107,17 +107,47 @@ namespace BlockOut.Tests
         }
 
         [Test]
-        public void LShape_LeavesThroughANarrowDoorWithItsTip()
+        public void LShape_CannotSqueezeThroughADoorNarrowerThanItsBoundingBox()
         {
-            // Moving up, only the top cell of the L reaches the door row, so a one-cell door is enough.
-            var board = new Board(Level(6, 6,
+            // Only the top cell of the L would reach the door row, but the L is two cells wide.
+            var narrow = new Board(Level(6, 6,
                 new[] { RedL(1, 3) },
                 new[] { Door("top", 1, 1, "red") }));
+
+            MoveResult stopped = narrow.Drag("L", new GridPos(1, -1));
+
+            Assert.AreEqual(MoveKind.Moved, stopped.Kind);
+            Assert.AreEqual(new GridPos(1, 0), stopped.To); // it waits in front of the door
+            Assert.AreEqual(0, narrow.ExitedCount);
+        }
+
+        [Test]
+        public void LShape_LeavesThroughADoorAsWideAsItsBoundingBox()
+        {
+            var board = new Board(Level(6, 6,
+                new[] { RedL(1, 3) },
+                new[] { Door("top", 1, 2, "red") }));
 
             MoveResult result = board.Drag("L", new GridPos(1, -1));
 
             Assert.AreEqual(MoveKind.Exited, result.Kind);
             Assert.AreEqual(new GridPos(1, -1), result.To);
+        }
+
+        [Test]
+        public void LShape_SideDoorMustCoverItsHeight()
+        {
+            // The L is two rows tall, so a door on the right side must cover both rows.
+            var narrow = new Board(Level(6, 6,
+                new[] { RedL(3, 2) },
+                new[] { Door("right", 3, 3, "red") }));
+            Assert.AreEqual(MoveKind.Moved, narrow.Drag("L", new GridPos(6, 2)).Kind);
+            Assert.AreEqual(0, narrow.ExitedCount);
+
+            var wide = new Board(Level(6, 6,
+                new[] { RedL(3, 2) },
+                new[] { Door("right", 2, 3, "red") }));
+            Assert.AreEqual(MoveKind.Exited, wide.Drag("L", new GridPos(6, 2)).Kind);
         }
 
         [Test]
@@ -140,7 +170,7 @@ namespace BlockOut.Tests
             // The wall is next to the foot of the L, not in the column the head moves through.
             var board = new Board(Level(6, 6,
                 new[] { RedL(1, 3) },
-                new[] { Door("top", 1, 1, "red") },
+                new[] { Door("top", 1, 2, "red") },
                 Wall(2, 3)));
 
             MoveResult result = board.Drag("L", new GridPos(1, -1));
@@ -209,7 +239,7 @@ namespace BlockOut.Tests
                 },
                 new[]
                 {
-                    Door("top", 1, 1, "red"),
+                    Door("top", 1, 2, "red"),
                     Door("left", 1, 1, "yellow"),
                     Door("right", 2, 3, "blue"),
                     Door("bottom", 5, 5, "green")

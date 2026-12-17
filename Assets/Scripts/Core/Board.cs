@@ -86,7 +86,7 @@ namespace BlockOut.Core
                         throw new ArgumentException("Duplicate block id: " + b.id);
 
                     var block = new Block(b.id, b.color, new GridPos(b.x, b.y), BuildCells(b)) { Index = _blocks.Count };
-                    if (Probe(block.Cells, block.Color, block.Index, block.Position, false) != Fit.Free)
+                    if (Probe(block, block.Position, false) != Fit.Free)
                         throw new ArgumentException("Block " + b.id + " does not fit at its start position.");
 
                     _blocks.Add(block);
@@ -155,8 +155,9 @@ namespace BlockOut.Core
         /// the block's top-left corner should end up. The block slides in a straight line towards it, one
         /// cell at a time, and every cell it covers must be free. If the path is blocked, it stops on the
         /// last free position before the obstacle. A cell may leave the board only through a door of the
-        /// block's colour, and then every cell outside the board must be inside such a door: a wide block
-        /// needs a wide door. The block leaves the board as soon as its first cell enters a door.
+        /// block's colour, and that door must cover the block's whole width (or height, on a side door):
+        /// a wide block needs a wide door, whatever its shape. The block leaves the board as soon as its
+        /// first cell enters the door.
         /// </summary>
         public MoveResult Preview(string blockId, GridPos release)
         {
@@ -180,7 +181,7 @@ namespace BlockOut.Core
             {
                 p = new GridPos(p.X + dx, p.Y + dy);
 
-                Fit fit = Probe(block.Cells, block.Color, block.Index, p, false);
+                Fit fit = Probe(block, p, false);
                 if (fit == Fit.Exit)
                     return MoveResult.Exited(from, p);
                 if (fit == Fit.Blocked)
@@ -211,7 +212,7 @@ namespace BlockOut.Core
                 {
                     p = new GridPos(p.X + StepX[d], p.Y + StepY[d]);
 
-                    Fit fit = Probe(block.Cells, block.Color, block.Index, p, false);
+                    Fit fit = Probe(block, p, false);
                     if (fit == Fit.Exit)
                     {
                         moves.Add(MoveResult.Exited(from, p));
@@ -248,8 +249,9 @@ namespace BlockOut.Core
         /// Checks a shape at a position. With <paramref name="ignoreBlocks"/> only walls, doors and the
         /// edge of the board count, which the solver uses for its lower bound.
         /// </summary>
-        internal Fit Probe(IReadOnlyList<GridPos> cells, string color, int selfIndex, GridPos anchor, bool ignoreBlocks)
+        internal Fit Probe(Block block, GridPos anchor, bool ignoreBlocks)
         {
+            IReadOnlyList<GridPos> cells = block.Cells;
             bool outside = false;
             for (int i = 0; i < cells.Count; i++)
             {
@@ -261,12 +263,20 @@ namespace BlockOut.Core
                     if (!ignoreBlocks)
                     {
                         int other = _occupant[index];
-                        if (other != 0 && other != selfIndex + 1) return Fit.Blocked;
+                        if (other != 0 && other != block.Index + 1) return Fit.Blocked;
                     }
                 }
                 else
                 {
-                    if (!TryGetDoorAt(p, out Door door) || door.Color != color) return Fit.Blocked;
+                    if (!TryGetDoorAt(p, out Door door) || door.Color != block.Color) return Fit.Blocked;
+
+                    // The door has to be as wide as the whole block, not only the cells that reach it,
+                    // so an L can never squeeze through a door narrower than its bounding box.
+                    bool wideEnough = door.Side == Side.Top || door.Side == Side.Bottom
+                        ? anchor.X >= door.From && anchor.X + block.Width - 1 <= door.To
+                        : anchor.Y >= door.From && anchor.Y + block.Height - 1 <= door.To;
+                    if (!wideEnough) return Fit.Blocked;
+
                     outside = true;
                 }
             }

@@ -198,7 +198,7 @@ namespace BlockOut.Core
             for (int start = 0; start < costs.Length; start++)
             {
                 var anchor = new GridPos(start % width, start / width);
-                bool fits = board.Probe(block.Cells, block.Color, -1, anchor, true) == Fit.Free;
+                bool fits = board.Probe(block, anchor, true) == Fit.Free;
                 costs[start] = fits ? RelaxedFrom(board, block, start) : Unreachable;
             }
 
@@ -224,7 +224,7 @@ namespace BlockOut.Core
                         x += Dx[d];
                         y += Dy[d];
 
-                        Fit fit = board.Probe(block.Cells, block.Color, -1, new GridPos(x, y), true);
+                        Fit fit = board.Probe(block, new GridPos(x, y), true);
                         if (fit == Fit.Exit) return distance[current] + 1;
                         if (fit == Fit.Blocked) break;
 
