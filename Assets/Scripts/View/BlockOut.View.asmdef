@@ -2,7 +2,9 @@
   "name": "BlockOut.View",
   "rootNamespace": "BlockOut.View",
   "references": [
-    "BlockOut.Core"
+    "BlockOut.Core",
+    "UnityEngine.UI",
+    "Unity.InputSystem"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

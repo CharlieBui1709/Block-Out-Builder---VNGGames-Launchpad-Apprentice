@@ -13,10 +13,10 @@ Kéo khối bằng chuột. Khối dừng ở ô trống cuối cùng trước v
 - Chơi lại: nút ở HUD.
 
 ## Thêm màn
-Màn nằm trong `Assets/Levels/levels.json`, là một mảng. Thêm màn 6 bằng cách thêm một phần tử vào mảng, không cần sửa code.
+Màn nằm trong `Assets/Levels/Resources/levels.json`, trong mảng `levels`. Thêm màn 6 bằng cách thêm một phần tử vào mảng, không cần sửa code.
 
 ## Solver
-Menu `Tools > Verify Levels` kiểm tra từng màn có giải được không và số nước tối thiểu.
+Menu `Tools > Block Out > Verify Levels` kiểm tra từng màn có giải được không và số nước tối thiểu.
 
 ## Dùng AI
 Xem [AI_LOG.md](AI_LOG.md).

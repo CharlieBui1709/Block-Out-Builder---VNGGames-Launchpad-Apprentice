@@ -1,4 +1,3 @@
-using System.IO;
 using BlockOut.Core;
 using NUnit.Framework;
 using UnityEngine;
@@ -146,16 +145,71 @@ namespace BlockOut.Tests
             Assert.AreEqual(1, board.MovesCount);
         }
 
+        // The same file the game loads at runtime.
+        private static LevelsFile LoadLevels()
+        {
+            TextAsset asset = Resources.Load<TextAsset>("levels");
+            Assert.IsNotNull(asset, "Resources/levels.json not found");
+            return JsonUtility.FromJson<LevelsFile>(asset.text);
+        }
+
         [Test]
         public void LevelsJson_ParsesLevel1()
         {
-            string path = Path.Combine(Application.dataPath, "Levels", "levels.json");
-            LevelsFile file = JsonUtility.FromJson<LevelsFile>(File.ReadAllText(path));
+            LevelsFile file = LoadLevels();
 
-            Assert.IsNotNull(file);
             Assert.AreEqual(1, file.levels[0].id);
             Assert.AreEqual(3, file.levels[0].blocks.Length);
             Assert.AreEqual(3, file.levels[0].doors.Length);
+        }
+
+        [Test]
+        public void LevelsJson_EveryLevelBuildsABoard()
+        {
+            foreach (LevelData level in LoadLevels().levels)
+            {
+                Assert.DoesNotThrow(() => new Board(level), "level " + level.id);
+                Assert.Greater(level.time, 0, "level " + level.id + " needs a time limit");
+            }
+        }
+
+        [Test]
+        public void Level2_FiveMoves_Wins()
+        {
+            var board = new Board(LoadLevels().levels[1]);
+
+            Assert.AreEqual(MoveKind.Exited, board.Drag("blue1", new GridPos(5, 1)).Kind);
+            Assert.AreEqual(MoveKind.Exited, board.Drag("blue2", new GridPos(5, 1)).Kind);
+            Assert.AreEqual(MoveKind.Exited, board.Drag("green1", new GridPos(4, 5)).Kind);
+            Assert.AreEqual(MoveKind.Moved, board.Drag("red1", new GridPos(1, 3)).Kind);
+            Assert.AreEqual(MoveKind.Exited, board.Drag("red1", new GridPos(-1, 3)).Kind);
+
+            Assert.IsTrue(board.IsWon);
+            Assert.AreEqual(5, board.MovesCount);
+        }
+
+        [Test]
+        public void Level2_DragUpIntoWall_CostsNoMove()
+        {
+            var board = new Board(LoadLevels().levels[1]);
+
+            MoveResult result = board.Drag("red1", new GridPos(1, -1));
+
+            Assert.AreEqual(MoveKind.Blocked, result.Kind);
+            Assert.AreEqual(0, board.MovesCount);
+        }
+
+        [Test]
+        public void Preview_DoesNotChangeTheBoard()
+        {
+            var board = new Board(Level1());
+
+            MoveResult preview = board.Preview("red1", new GridPos(2, -1));
+
+            Assert.AreEqual(MoveKind.Exited, preview.Kind);
+            Assert.AreEqual(new GridPos(2, 2), board.GetBlock("red1").Position);
+            Assert.IsFalse(board.GetBlock("red1").Exited);
+            Assert.AreEqual(0, board.MovesCount);
         }
     }
 }

@@ -2,7 +2,8 @@
   "name": "BlockOut.Editor",
   "rootNamespace": "BlockOut.Editor",
   "references": [
-    "BlockOut.Core"
+    "BlockOut.Core",
+    "BlockOut.View"
   ],
   "includePlatforms": [
     "Editor"

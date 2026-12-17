@@ -80,13 +80,35 @@ namespace BlockOut.Core
             return block;
         }
 
-        /// <summary>
-        /// Applies one drag. The block moves in a straight line from its cell to the release cell.
-        /// If the path is blocked, it stops on the last free cell before the obstacle. A door of the
-        /// same colour on the release cell takes the block out of the board. A door of another colour
-        /// stops the block in front of it.
-        /// </summary>
+        /// <summary>Applies one drag. See <see cref="Preview"/> for the movement rules.</summary>
         public MoveResult Drag(string blockId, GridPos release)
+        {
+            MoveResult result = Preview(blockId, release);
+            if (!result.CountsAsMove)
+                return result;
+
+            Block moved = _blocksById[blockId];
+            if (result.Kind == MoveKind.Exited)
+            {
+                moved.Exited = true;
+                ExitedCount++;
+            }
+            else
+            {
+                moved.Position = result.To;
+            }
+
+            MovesCount++;
+            return result;
+        }
+
+        /// <summary>
+        /// Works out what a drag would do, without changing the board. The block moves in a straight
+        /// line from its cell to the release cell. If the path is blocked, it stops on the last free
+        /// cell before the obstacle. A door of the same colour on the release cell takes the block
+        /// out of the board. A door of another colour stops the block in front of it.
+        /// </summary>
+        public MoveResult Preview(string blockId, GridPos release)
         {
             if (!_blocksById.TryGetValue(blockId, out Block block) || block.Exited)
                 return MoveResult.Invalid(release, release);
@@ -116,12 +138,7 @@ namespace BlockOut.Core
                 {
                     // A door cell lies outside the grid, so it can only be the end of the path.
                     if (p.Equals(release) && door.Color == block.Color)
-                    {
-                        block.Exited = true;
-                        ExitedCount++;
-                        MovesCount++;
                         return MoveResult.Exited(from, p);
-                    }
 
                     // Wrong colour: the door acts as a wall, so the block stops in front of it.
                     break;
@@ -135,12 +152,7 @@ namespace BlockOut.Core
                     break;
             }
 
-            if (landing.Equals(from))
-                return MoveResult.Blocked(from);
-
-            block.Position = landing;
-            MovesCount++;
-            return MoveResult.Moved(from, landing);
+            return landing.Equals(from) ? MoveResult.Blocked(from) : MoveResult.Moved(from, landing);
         }
 
         public bool IsInside(GridPos p) => p.X >= 0 && p.X < Width && p.Y >= 0 && p.Y < Height;
@@ -159,7 +171,10 @@ namespace BlockOut.Core
             return false;
         }
 
-        private bool TryGetDoorAt(GridPos p, out Door door)
+        public bool IsWall(GridPos p) => _walls.Contains(p);
+
+        /// <summary>Finds the door that covers a cell outside the grid, if there is one.</summary>
+        public bool TryGetDoorAt(GridPos p, out Door door)
         {
             foreach (Door d in _doors)
             {
