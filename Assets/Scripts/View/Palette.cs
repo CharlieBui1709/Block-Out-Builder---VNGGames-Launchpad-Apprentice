@@ -27,6 +27,14 @@ namespace BlockOut.View
         public static readonly Color Warning = Hex(0xF5C518);
         public static readonly Color Danger = Hex(0xFF5C5C);
 
+        // The bright theme. Text on light surfaces is Ink (12.9:1 on white); white text only goes on the
+        // dark plates and the green, blue and coral buttons.
+        public static readonly Color Ink = Hex(0x2A2D5B);
+        public static readonly Color Floor = Hex(0xD6BE98);   // the tray colour that shows between the cells
+        public static readonly Color Info = Hex(0x2F6FE0);    // banner of the pause card
+        public static readonly Color Gold = Hex(0xFFC93C);
+        public static readonly Color Coral = Hex(0xC9353F);
+
         public static Color ColorFor(string name)
         {
             switch (name)

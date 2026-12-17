@@ -90,18 +90,46 @@ namespace BlockOut.View
             if (label != null) AddOutline(label);
         }
 
-        public static Button Button(string name, Transform parent, string label, Vector2 position, Vector2 size,
-            UnityAction onClick = null)
+        /// <summary>
+        /// Puts a button's art on it: button_{style}_normal, with the _hover and _pressed pictures swapped in
+        /// by the Button and button_disabled_normal when it is switched off. Style is "blue", "green" or "coral".
+        /// Without that art it falls back to the plain white button, tinted. Safe to call twice.
+        /// </summary>
+        public static void SkinButton(Button button, string style)
         {
-            Sprite art = Skin.Find("button");
-            // The art is plain white, so it is tinted with the button colour either way.
-            Image image = Box(name, parent, Palette.Frame,
-                art != null ? art : Sprites.Rounded);
+            var image = (Image)button.targetGraphic;
+            Sprite normal = Skin.Find("button_" + style + "_normal");
+            if (normal != null)
+            {
+                image.sprite = normal;
+                image.type = Image.Type.Sliced;
+                image.color = Color.white; // the colour is in the art
+                button.spriteState = new SpriteState
+                {
+                    highlightedSprite = Skin.Find("button_" + style + "_hover"),
+                    pressedSprite = Skin.Find("button_" + style + "_pressed"),
+                    disabledSprite = Skin.Find("button_disabled_normal")
+                };
+                button.transition = Selectable.Transition.SpriteSwap;
+                return;
+            }
+
+            Sprite plain = Skin.Find("button");
+            image.sprite = plain != null ? plain : Sprites.Rounded;
+            image.type = Image.Type.Sliced;
+            image.color = Palette.Frame; // plain white art is tinted by the game
+        }
+
+        public static Button Button(string name, Transform parent, string label, Vector2 position, Vector2 size,
+            UnityAction onClick = null, string style = "blue")
+        {
+            Image image = Box(name, parent, Color.white);
             image.raycastTarget = true;
             Place(image.rectTransform, position, size);
 
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
+            SkinButton(button, style);
             if (onClick != null) button.onClick.AddListener(onClick);
 
             Text text = Label("Label", image.transform, label, 34, Color.white);

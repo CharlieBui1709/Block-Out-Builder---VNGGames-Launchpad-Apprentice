@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using BlockOut.Core;
 using UnityEngine;
@@ -19,7 +20,10 @@ namespace BlockOut.View
         private enum Axis { None, Horizontal, Vertical }
 
         private const float BoardArea = 860f;
-        private const float DoorThickness = 0.45f; // in cells
+        private const float BoardY = -85f; // the board sits a little lower to leave room for the HUD
+        private const float DoorThickness = 0.6f; // in cells: the width of the board's rim, which the doors fill edge to edge
+        private const float FrameArtBorder = 40f;  // the frame sprite's rim at the top and sides, in canvas pixels
+        private const float FrameArtLip = 47f;     // and at the bottom, where the dark lip is
         private const float AxisThreshold = 0.25f; // in cells
         private const float CountdownSeconds = 3f;
         private static readonly Color SymbolTint = new Color(1f, 1f, 1f, 0.78f); // the colour-blind marks
@@ -59,6 +63,26 @@ namespace BlockOut.View
         [SerializeField] private Image _timerFill;
         [SerializeField] private Button _restartButton;
         [SerializeField] private Button _pauseButton;
+        [SerializeField] private Image _background;
+
+        // HUD art found by ApplySkin. The timer plate and the bar change picture as time runs out.
+        private Image _timerPlate;
+        private Image _timerIcon;
+        private Image _toastPlate;
+        private Text _parText;
+        private Sprite _iconTimer, _iconAlert;
+        private Sprite _plateNormal, _plateCaution, _plateDanger;
+        private Sprite _barGreen, _barYellow, _barRed;
+
+        private const float BarWidth = 240f;
+        private const float BarHeight = 20f;
+        private const float BarY = 515f;
+
+        private enum CardKind { Win, Lose, Info }
+
+        // Looks that can be switched on again. Not const, so the code behind them still compiles without warnings.
+        private static readonly bool ShowStuds = false;       // the round bumps on every cell of a block
+        private static readonly bool ShowDoorSymbols = false; // the colour-blind mark on each door
 
         private Image _originMark;
         private GameObject _overlay;
@@ -115,33 +139,125 @@ namespace BlockOut.View
         // built and again at start-up, so it must be safe to run twice.
         private void ApplySkin()
         {
-            Sprite buttonArt = Skin.Find("button");
-            foreach (Button button in new[] { _restartButton, _pauseButton })
+            if (_background != null)
             {
-                var image = (Image)button.targetGraphic;
-                image.sprite = buttonArt != null ? buttonArt : Sprites.Rounded;
-                image.type = Image.Type.Sliced;
-                image.color = Palette.Frame; // the art is plain white, so the game tints it
+                Sprite sky = Skin.Find("background");
+                if (sky != null)
+                {
+                    _background.sprite = sky;
+                    _background.type = Image.Type.Simple;
+                    _background.color = Color.white;
+                }
             }
 
-            // The saved scene's buttons predate the flat shadow and the press animation, so add them here.
+            // Restart is a green button and pause a blue one, each with a white icon and a word beneath.
+            UiFactory.SkinButton(_restartButton, "green");
+            UiFactory.SkinButton(_pauseButton, "blue");
             UiFactory.StyleButton(_restartButton);
             UiFactory.StyleButton(_pauseButton);
+            UiFactory.Place((RectTransform)_restartButton.transform, new Vector2(-110f, 432f), Vector2.one * 104f);
+            UiFactory.Place((RectTransform)_pauseButton.transform, new Vector2(110f, 432f), Vector2.one * 104f);
             ApplyIcon(_restartButton, "icon_restart");
             ApplyIcon(_pauseButton, "icon_pause");
+            HudWord("RestartWord", "Restart", new Vector2(-110f, 360f));
+            HudWord("PauseWord", "Pause", new Vector2(110f, 360f));
+
+            // The three chips: Level on the left, Moves and Par stacked on the right.
+            if (_parText == null)
+            {
+                Transform found = _root.Find("Par");
+                _parText = found != null ? found.GetComponent<Text>() : UiFactory.Label("Par", _root, "", 30, Color.white);
+            }
+
+            PlaceText(_levelText, new Vector2(-345f, 562f), new Vector2(210f, 66f), 32);
+            PlaceText(_movesText, new Vector2(345f, 586f), new Vector2(210f, 58f), 30);
+            PlaceText(_parText, new Vector2(345f, 522f), new Vector2(210f, 58f), 30);
 
             UiFactory.AddOutline(_levelText);
             UiFactory.AddOutline(_movesText);
+            UiFactory.AddOutline(_parText);
             UiFactory.AddOutline(_timerText);
 
-            // Optional pill behind the timer, only when the art exists.
-            Sprite pill = Skin.Find("pill");
-            if (pill != null && _root.Find("TimerPill") == null)
+            // The countdown number sits straight on the sky, so it gets a thick dark edge.
+            var edge = _countdownText.GetComponent<Outline>();
+            if (edge == null) edge = _countdownText.gameObject.AddComponent<Outline>();
+            edge.effectColor = Palette.Ink;
+            edge.effectDistance = new Vector2(6f, -6f);
+
+            ApplyHudPlates();
+        }
+
+        // The plates and bars behind the HUD text. Each one is optional: without its art the text stays bare.
+        // They are created once, in order, behind the texts, and found again by name on later runs.
+        private void ApplyHudPlates()
+        {
+            _plateNormal = Skin.Find("timer_normal");
+            _plateCaution = Skin.Find("timer_caution");
+            _plateDanger = Skin.Find("timer_danger");
+            _barGreen = Skin.Find("progress_green");
+            _barYellow = Skin.Find("progress_yellow");
+            _barRed = Skin.Find("progress_red");
+
+            _iconTimer = Skin.Find("icon_timer");
+            _iconAlert = Skin.Find("icon_alert");
+
+            int order = 0;
+            Plate("LevelChip", _plateNormal, _levelText.rectTransform.anchoredPosition, _levelText.rectTransform.sizeDelta, ref order);
+            Plate("MovesChip", _plateNormal, _movesText.rectTransform.anchoredPosition, _movesText.rectTransform.sizeDelta, ref order);
+            Plate("ParChip", _plateNormal, _parText.rectTransform.anchoredPosition, _parText.rectTransform.sizeDelta, ref order);
+
+            // The timer: one plate with a stopwatch on the left, the seconds beside it and the bar along the bottom.
+            var timerAt = new Vector2(0f, 550f);
+            _timerPlate = Plate("TimerPill", _plateNormal, timerAt, new Vector2(340f, 120f), ref order);
+            _timerIcon = Plate("TimerIcon", _iconTimer, timerAt + new Vector2(-108f, 16f), new Vector2(60f, 60f), ref order);
+            if (_timerPlate != null)
             {
-                Image back = UiFactory.Box("TimerPill", _root, Palette.Panel, pill);
-                UiFactory.Place(back.rectTransform, _timerText.rectTransform.anchoredPosition, new Vector2(320f, 110f));
-                back.transform.SetSiblingIndex(_timerText.transform.GetSiblingIndex()); // behind the timer text
+                PlaceText(_timerText, timerAt + new Vector2(30f, 18f), new Vector2(190f, 76f), 64);
+                _timerText.color = Color.white;
             }
+
+            // The bar inside the plate: a track with a fill that shrinks from the right.
+            Plate("TimerTrack", Skin.Find("progress_track"), new Vector2(0f, BarY), new Vector2(BarWidth + 10f, BarHeight + 10f), ref order);
+            _timerFill.rectTransform.pivot = new Vector2(0f, 0.5f);
+            _timerFill.rectTransform.anchoredPosition = new Vector2(-BarWidth * 0.5f, BarY);
+            if (_barGreen != null) _timerFill.type = Image.Type.Sliced;
+
+            // The message line: white plate, dark text.
+            _toastPlate = Plate("ToastPill", Skin.Find("message_pill"), _toastText.rectTransform.anchoredPosition, new Vector2(720f, 84f), ref order);
+            if (_toastPlate != null)
+            {
+                _toastText.color = Palette.Ink;
+                _toastPlate.gameObject.SetActive(!string.IsNullOrEmpty(_toastText.text));
+            }
+        }
+
+        private static void PlaceText(Text text, Vector2 position, Vector2 size, int fontSize)
+        {
+            UiFactory.Place(text.rectTransform, position, size);
+            text.fontSize = fontSize;
+        }
+
+        // The word under a round-ish button. Made once, found again by name later.
+        private void HudWord(string name, string content, Vector2 position)
+        {
+            Transform existing = _root.Find(name);
+            Text word = existing != null ? existing.GetComponent<Text>() : UiFactory.Label(name, _root, content, 28, Palette.Ink);
+            word.color = Palette.Ink;
+            UiFactory.Place(word.rectTransform, position, new Vector2(200f, 36f));
+        }
+
+        private Image Plate(string name, Sprite art, Vector2 position, Vector2 size, ref int order)
+        {
+            if (art == null) return null;
+
+            Transform existing = _root.Find(name);
+            Image image = existing != null ? existing.GetComponent<Image>() : UiFactory.Box(name, _root, Color.white, art);
+            image.sprite = art;
+            image.type = art.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+            image.color = Color.white;
+            UiFactory.Place(image.rectTransform, position, size);
+            image.transform.SetSiblingIndex(order++);
+            return image;
         }
 
         // Swaps a button's word for a picture when the art exists. Without it the word stays.
@@ -209,6 +325,8 @@ namespace BlockOut.View
                 if (_toastLeft <= 0f) _toastText.text = "";
             }
 
+            if (_toastPlate != null) _toastPlate.gameObject.SetActive(!string.IsNullOrEmpty(_toastText.text));
+
             if (_state == State.Countdown)
             {
                 _countdown -= Time.deltaTime;
@@ -254,10 +372,45 @@ namespace BlockOut.View
             float ratio = total > 0f ? Mathf.Clamp01(_timeLeft / total) : 0f;
             Color color = ratio < 0.1f ? Palette.Danger : ratio < 0.3f ? Palette.Warning : Color.white;
 
-            _timerText.text = (seconds / 60) + ":" + (seconds % 60).ToString("00");
-            _timerText.color = color;
-            _timerFill.color = color;
-            _timerFill.rectTransform.sizeDelta = new Vector2(260f * ratio, 12f);
+            _timerText.text = seconds.ToString("00"); // seconds only, as in the mockup: 72, 21, 07
+
+            // The stopwatch turns into a warning sign in the last tenth of the time.
+            if (_timerIcon != null)
+            {
+                Sprite icon = ratio < 0.1f && _iconAlert != null ? _iconAlert : _iconTimer;
+                if (icon != null) _timerIcon.sprite = icon;
+            }
+
+            int par = _levels[_levelIndex].par;
+            if (_parText != null) _parText.text = par > 0 ? "Par " + par : "";
+
+            // With the art, urgency shows in the picture: a yellow ring round the plate and a yellow bar below 30%,
+            // a red plate and a red bar below 10%. The text stays white on the dark plate. Without it, the text and bar change colour.
+            Sprite plate = ratio < 0.1f ? _plateDanger : ratio < 0.3f ? _plateCaution : _plateNormal;
+            if (_timerPlate != null && plate != null)
+            {
+                _timerPlate.sprite = plate;
+                _timerText.color = Color.white;
+            }
+            else
+            {
+                _timerText.color = color;
+            }
+
+            Sprite bar = ratio < 0.1f ? _barRed : ratio < 0.3f ? _barYellow : _barGreen;
+            if (bar != null)
+            {
+                _timerFill.sprite = bar;
+                _timerFill.color = Color.white;
+            }
+            else
+            {
+                _timerFill.color = color;
+            }
+
+            // A sliced bar cannot be narrower than its two corners, so the fill keeps a small minimum until time is up.
+            float fillWidth = ratio <= 0f ? 0f : Mathf.Max(BarHeight, BarWidth * ratio);
+            _timerFill.rectTransform.sizeDelta = new Vector2(fillWidth, BarHeight);
 
             // In the last tenth of the time the number beats gently.
             float beat = ratio < 0.1f && _state == State.Playing ? 1f + 0.06f * Mathf.Abs(Mathf.Sin(Time.time * 4f)) : 1f;
@@ -428,7 +581,7 @@ namespace BlockOut.View
 
             CancelDrag();
             _state = State.Paused;
-            ShowOverlay("Paused", "", "Resume", () =>
+            ShowOverlay(CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", () =>
             {
                 CloseOverlay();
                 _state = State.Playing;
@@ -439,12 +592,12 @@ namespace BlockOut.View
         {
             CancelDrag();
             _state = State.Lost;
-            int left = 0;
-            foreach (Block b in _board.Blocks)
-                if (!b.Exited) left++;
+            int total = _board.Blocks.Count;
+            int exited = _board.ExitedCount;
 
-            ShowOverlay("Time's up", left + (left == 1 ? " block is" : " blocks are") + " still on the board.",
-                "Retry", Restart, null, null);
+            // The card says how far you got: "7 / 10 blocks out" with a bar under it.
+            ShowOverlay(CardKind.Lose, -1, "Time's up", new[] { new CardRow("", exited + " / " + total + " blocks out") },
+                total > 0 ? (float)exited / total : 0f, "Retry", Restart, null, null);
         }
 
         private void ShowWin()
@@ -455,73 +608,220 @@ namespace BlockOut.View
             bool perfect = level.par > 0 && moves <= level.par;
 
             // The move count climbs up from 0 when the card appears.
-            string Detail(int shownMoves) =>
-                "Moves: " + shownMoves + (level.par > 0 ? "  (par " + level.par + ")" : "") +
-                "\nTime left: " + timeLeft + "s";
+            string MovesText(int shownMoves) => shownMoves + (level.par > 0 ? " (par " + level.par + ")" : "");
+            var rows = new[] { new CardRow("Moves", MovesText(0)), new CardRow("Time left", timeLeft + "s") };
 
-            Text detail;
+            // Three stars for matching the par, two for up to three moves over it, one for finishing at all.
+            int earned = level.par <= 0 || moves <= level.par ? 3 : moves <= level.par + 3 ? 2 : 1;
+
+            Text movesValue;
             if (_levelIndex + 1 < _levels.Length)
-                detail = ShowOverlay(perfect ? "Perfect!" : "Level clear!", Detail(0), "Next level",
+                movesValue = ShowOverlay(CardKind.Win, earned, perfect ? "Perfect!" : "Level clear!", rows, -1f, "Next level",
                     () => StartLevel(_levelIndex + 1), "Replay", Restart);
             else
-                detail = ShowOverlay("All levels clear!", Detail(0), "Play again", () => StartLevel(0), "Replay", Restart);
+                movesValue = ShowOverlay(CardKind.Win, earned, "All levels clear!", rows, -1f, "Play again", () => StartLevel(0), "Replay", Restart);
 
-            StartCoroutine(UiTween.CountUp(detail, Detail, moves, 0.5f));
+            StartCoroutine(UiTween.CountUp(movesValue, MovesText, moves, 0.5f));
+
+            // The card was built with the earned stars already lit. Put them out, then light them one by one.
+            Transform card = movesValue.transform.parent.parent;
+            var stars = new List<Image>();
+            for (int i = 0; i < 3; i++)
+            {
+                Transform star = card.Find("Star" + i);
+                if (star != null) stars.Add(star.GetComponent<Image>());
+            }
+
+            if (stars.Count > 0) StartCoroutine(RevealStars(stars, earned));
         }
 
-        private Text ShowOverlay(string title, string detail, string primary, Action onPrimary,
-            string secondary, Action onSecondary)
+        private IEnumerator RevealStars(List<Image> stars, int earned)
+        {
+            Sprite lit = Skin.Find("star_filled");
+            Sprite dark = Skin.Find("star_empty");
+            foreach (Image star in stars) star.sprite = dark;
+
+            yield return new WaitForSeconds(0.45f); // let the card pop in first
+            for (int i = 0; i < earned && i < stars.Count; i++)
+            {
+                if (stars[i] == null) yield break; // the card was closed meanwhile
+                stars[i].sprite = lit;
+                StartCoroutine(UiTween.Pulse(stars[i].rectTransform, 1.4f, 0.28f));
+                yield return new WaitForSeconds(0.2f);
+            }
+        }
+
+        // One line of a card: a label on the left and a value on the right ("Moves  7 (par 7)").
+        private readonly struct CardRow
+        {
+            public readonly string Label;
+            public readonly string Value;
+
+            public CardRow(string label, string value)
+            {
+                Label = label;
+                Value = value;
+            }
+        }
+
+        // Returns the value text of the first row (the win card counts its moves up in it), or null without rows.
+        private Text ShowOverlay(CardKind kind, int stars, string title, CardRow[] rows, float progress, string primary,
+            Action onPrimary, string secondary, Action onSecondary)
         {
             CloseOverlay();
 
-            Text detailText = BuildCard("Overlay", title, detail, primary, onPrimary, secondary, onSecondary,
+            Text firstValue = BuildCard("Overlay", kind, stars, title, rows, progress, primary, onPrimary, secondary, onSecondary,
                 out Image shade, out Image card);
             _overlay = shade.gameObject;
 
             var fade = shade.gameObject.AddComponent<CanvasGroup>();
             StartCoroutine(UiTween.PopIn(card.rectTransform, fade, 0.22f));
-            return detailText;
+            return firstValue;
         }
 
-        // The dimmed backdrop with its card, title, detail and buttons. No animation and no coroutines,
-        // so the editor can build a sample of it too.
-        private Text BuildCard(string name, string title, string detail, string primary, Action onPrimary,
-            string secondary, Action onSecondary, out Image shade, out Image card)
+        // The dimmed backdrop with its card: banner, rows, stars, a progress bar and buttons. No animation and no
+        // coroutines, so the editor can build a sample of it too.
+        // stars is how many of the three stars are lit, or -1 for a card with none (pause and loss).
+        // progress is 0..1 for a bar under the rows, or -1 for no bar.
+        private Text BuildCard(string name, CardKind kind, int stars, string title, CardRow[] rows, float progress,
+            string primary, Action onPrimary, string secondary, Action onSecondary, out Image shade, out Image card)
         {
-            shade = UiFactory.Box(name, _overlayRoot, new Color(0f, 0f, 0f, 0.65f));
+            // Layout, from the top of the card. The card is as tall as its contents need. y grows upwards.
+            Sprite starLit = Skin.Find("star_filled");
+            Sprite starDark = Skin.Find("star_empty");
+            bool withStars = stars >= 0 && starLit != null && starDark != null;
+            bool withBar = progress >= 0f;
+            float height, titleY, rowY, starsY = 0f, barY = 0f, primaryY, secondaryY;
+            if (withStars)
+            {
+                height = 620f; titleY = 250f; rowY = 158f; starsY = -8f; primaryY = -120f; secondaryY = -222f;
+            }
+            else if (withBar)
+            {
+                height = 410f; titleY = 140f; rowY = 40f; barY = -30f; primaryY = -115f; secondaryY = -215f;
+            }
+            else if (rows.Length > 0)
+            {
+                height = 520f; titleY = 170f; rowY = 75f; primaryY = -100f; secondaryY = -200f;
+            }
+            else
+            {
+                height = 350f; titleY = 110f; rowY = 0f; primaryY = -10f; secondaryY = -110f;
+            }
+
+            // The shade is the dimmer art (it carries its own see-through), or plain black at 65% without it.
+            Sprite dimmer = Skin.Find("overlay_dimmer");
+            shade = UiFactory.Box(name, _overlayRoot, dimmer != null ? Color.white : new Color(0f, 0f, 0f, 0.65f), dimmer);
+            shade.type = Image.Type.Simple;
             shade.raycastTarget = true; // blocks the board behind
             UiFactory.Stretch(shade.rectTransform);
 
-            Sprite panelArt = Skin.Find("panel");
-            card = UiFactory.Box("Card", shade.transform, Palette.Panel,
+            // A white card with dark text. Without the white card art, the old dark card with white text.
+            Sprite panelArt = Skin.Find("panel_white");
+            card = UiFactory.Box("Card", shade.transform, panelArt != null ? Color.white : Palette.Panel,
                 panelArt != null ? panelArt : Sprites.Rounded);
-            UiFactory.Place(card.rectTransform, Vector2.zero, new Vector2(620f, 520f));
+            UiFactory.Place(card.rectTransform, Vector2.zero, new Vector2(620f, height));
+            Color bodyText = panelArt != null ? Palette.Ink : Color.white;
 
-            // Optional banner behind the title, only when the art exists.
-            Sprite bannerArt = Skin.Find("banner");
+            // The banner behind the title says what happened: gold for a win, coral for a loss, blue for a pause.
+            string bannerName = kind == CardKind.Win ? "banner_gold" : kind == CardKind.Lose ? "banner_coral" : "banner";
+            Color bannerTint = kind == CardKind.Win ? Palette.Gold : kind == CardKind.Lose ? Palette.Coral : Palette.Info;
+            Sprite bannerArt = Skin.Find(bannerName);
+            bool bannerHasColour = bannerArt != null && kind != CardKind.Info;
+            if (bannerArt == null) bannerArt = Skin.Find("banner");
             if (bannerArt != null)
             {
-                Image banner = UiFactory.Box("Banner", card.transform, Palette.Frame, bannerArt);
-                UiFactory.Place(banner.rectTransform, new Vector2(0f, 170f), new Vector2(600f, 110f));
+                Image banner = UiFactory.Box("Banner", card.transform, bannerHasColour ? Color.white : bannerTint, bannerArt);
+                UiFactory.Place(banner.rectTransform, new Vector2(0f, titleY), new Vector2(600f, 110f));
             }
 
-            Text titleText = UiFactory.Label("Title", card.transform, title, 60, Color.white);
-            UiFactory.AddOutline(titleText);
-            UiFactory.Place(titleText.rectTransform, new Vector2(0f, 170f), new Vector2(560f, 80f));
+            // The star row under the banner: lit stars first, so a sample built in the editor shows the result.
+            if (withStars)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    Image star = UiFactory.Box("Star" + i, card.transform, Color.white, i < stars ? starLit : starDark);
+                    star.type = Image.Type.Simple;
+                    UiFactory.Place(star.rectTransform, new Vector2((i - 1) * 118f, starsY), Vector2.one * 96f);
+                }
+            }
 
-            Text detailText = UiFactory.Label("Detail", card.transform, detail, 36, Color.white);
-            UiFactory.Place(detailText.rectTransform, new Vector2(0f, 50f), new Vector2(560f, 120f));
+            // Dark text on the gold banner, white on the coral and blue ones.
+            Color titleColor = bannerArt != null && kind == CardKind.Win ? Palette.Ink : Color.white;
+            Text titleText = UiFactory.Label("Title", card.transform, title, 60, titleColor);
+            if (titleColor == Color.white) UiFactory.AddOutline(titleText);
+            UiFactory.Place(titleText.rectTransform, new Vector2(0f, titleY), new Vector2(560f, 80f));
 
-            UiFactory.Button("Primary", card.transform, primary, new Vector2(0f, -80f), new Vector2(360f, 90f),
-                () => onPrimary?.Invoke());
+            // The rows, one under the other. The first row's value is returned so the caller can animate it.
+            Text firstValue = null;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                Text value = BuildRow(card.transform, rows[i], rowY - i * 72f, bodyText);
+                if (firstValue == null) firstValue = value;
+            }
+
+            if (withBar) BuildProgress(card.transform, barY, progress);
+
+            // The main action is green and the second one blue.
+            UiFactory.Button("Primary", card.transform, primary, new Vector2(0f, primaryY), new Vector2(360f, 90f),
+                () => onPrimary?.Invoke(), "green");
 
             if (secondary != null)
             {
-                UiFactory.Button("Secondary", card.transform, secondary, new Vector2(0f, -190f),
-                    new Vector2(360f, 80f), () => onSecondary?.Invoke());
+                UiFactory.Button("Secondary", card.transform, secondary, new Vector2(0f, secondaryY),
+                    new Vector2(360f, 80f), () => onSecondary?.Invoke(), "blue");
             }
 
-            return detailText;
+            return firstValue;
+        }
+
+        // A white rounded row with the label at its left edge and the value at its right edge.
+        // A row with no label centres its value.
+        private static Text BuildRow(Transform parent, CardRow row, float y, Color ink)
+        {
+            Sprite art = Skin.Find("message_pill");
+            Image plate = UiFactory.Box("Row", parent, art != null ? Color.white : new Color(0.93f, 0.95f, 0.99f),
+                art != null ? art : Sprites.Rounded);
+            UiFactory.Place(plate.rectTransform, new Vector2(0f, y), new Vector2(540f, 64f));
+
+            bool hasLabel = !string.IsNullOrEmpty(row.Label);
+            if (hasLabel)
+            {
+                Text label = UiFactory.Label("Label", plate.transform, row.Label, 32, ink);
+                label.alignment = TextAnchor.MiddleLeft;
+                UiFactory.Stretch(label.rectTransform);
+                label.rectTransform.offsetMin = new Vector2(30f, 0f);
+                label.rectTransform.offsetMax = new Vector2(-30f, 0f);
+            }
+
+            Text value = UiFactory.Label("Value", plate.transform, row.Value, 32, ink);
+            value.alignment = hasLabel ? TextAnchor.MiddleRight : TextAnchor.MiddleCenter;
+            UiFactory.Stretch(value.rectTransform);
+            value.rectTransform.offsetMin = new Vector2(30f, 0f);
+            value.rectTransform.offsetMax = new Vector2(-30f, 0f);
+            return value;
+        }
+
+        // A green fill on a grey track. The fill keeps its two rounded ends, so it is never narrower than the bar is tall.
+        private static void BuildProgress(Transform parent, float y, float ratio)
+        {
+            Sprite track = Skin.Find("progress_track");
+            Sprite fill = Skin.Find("progress_green");
+            if (track == null || fill == null) return;
+
+            const float width = 520f;
+            const float height = 28f;
+            Image back = UiFactory.Box("ProgressTrack", parent, Color.white, track);
+            UiFactory.Place(back.rectTransform, new Vector2(0f, y), new Vector2(width + 10f, height + 10f));
+
+            if (ratio <= 0f) return;
+
+            Image bar = UiFactory.Box("ProgressFill", parent, Color.white, fill);
+            RectTransform rect = bar.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = new Vector2(-width * 0.5f, y);
+            rect.sizeDelta = new Vector2(Mathf.Max(height, width * Mathf.Clamp01(ratio)), height);
         }
 
         private void CloseOverlay()
@@ -553,11 +853,11 @@ namespace BlockOut.View
             _root = BuildCanvas("HudCanvas", ui.transform, 2, true);
             _overlayRoot = BuildCanvas("OverlayCanvas", ui.transform, 3, true);
 
-            Image background = UiFactory.Box("Background", backgroundRoot, Palette.Background);
-            UiFactory.Stretch(background.rectTransform);
+            _background = UiFactory.Box("Background", backgroundRoot, Palette.Background); // the sky art replaces the colour
+            UiFactory.Stretch(_background.rectTransform);
 
             _boardRect = UiFactory.Rect("Board", boardRoot);
-            UiFactory.Place(_boardRect, new Vector2(0f, -30f), new Vector2(BoardArea, BoardArea));
+            UiFactory.Place(_boardRect, new Vector2(0f, BoardY), new Vector2(BoardArea, BoardArea));
 
             _levelText = UiFactory.Label("Level", _root, "", 40, Color.white);
             UiFactory.Place(_levelText.rectTransform, new Vector2(-330f, 580f), new Vector2(260f, 60f));
@@ -569,18 +869,18 @@ namespace BlockOut.View
             UiFactory.Place(_timerText.rectTransform, new Vector2(0f, 570f), new Vector2(260f, 90f));
 
             _timerFill = UiFactory.Box("TimerFill", _root, Color.white);
-            UiFactory.Place(_timerFill.rectTransform, new Vector2(0f, 510f), new Vector2(260f, 12f));
+            UiFactory.Place(_timerFill.rectTransform, new Vector2(0f, BarY), new Vector2(BarWidth, BarHeight));
 
             _restartButton = UiFactory.Button("Restart", _root, "Restart", new Vector2(-330f, 500f), new Vector2(220f, 70f));
             _pauseButton = UiFactory.Button("Pause", _root, "Pause", new Vector2(330f, 500f), new Vector2(220f, 70f));
 
             _countdownText = UiFactory.Label("Countdown", _root, "", 220, Color.white);
-            UiFactory.Place(_countdownText.rectTransform, new Vector2(0f, -30f), new Vector2(400f, 300f));
+            UiFactory.Place(_countdownText.rectTransform, new Vector2(0f, BoardY), new Vector2(400f, 300f));
             _countdownText.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(6f, -6f);
             _countdownText.gameObject.SetActive(false);
 
             _toastText = UiFactory.Label("Toast", _root, "", 40, Palette.Warning);
-            UiFactory.Place(_toastText.rectTransform, new Vector2(0f, -530f), new Vector2(900f, 60f));
+            UiFactory.Place(_toastText.rectTransform, new Vector2(0f, BoardY - 490f), new Vector2(900f, 60f));
 
             ApplySkin(); // so the art shows in the editor, not only in Play mode
         }
@@ -622,9 +922,17 @@ namespace BlockOut.View
             for (int i = _overlayRoot.childCount - 1; i >= 0; i--)
                 DestroyImmediate(_overlayRoot.GetChild(i).gameObject);
 
-            BuildCard("ResultCardPreview", "Level clear!", "Moves: 18  (par 18)\nTime left: 42s", "Next level", null,
-                "Replay", null, out Image shade, out Image _);
-            shade.gameObject.SetActive(false); // tick it on in the Inspector to look at it
+            // The three cards, switched off. Tick one on in the Inspector to look at it.
+            BuildCard("WinCardPreview", CardKind.Win, 2, "Level clear!",
+                new[] { new CardRow("Moves", "20 (par 18)"), new CardRow("Time left", "42s") }, -1f, "Next level", null,
+                "Replay", null, out Image win, out Image _);
+            BuildCard("LoseCardPreview", CardKind.Lose, -1, "Time's up", new[] { new CardRow("", "7 / 10 blocks out") }, 0.7f,
+                "Retry", null, null, null, out Image lose, out Image _);
+            BuildCard("PauseCardPreview", CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", null,
+                "Restart", null, out Image pause, out Image _);
+            win.gameObject.SetActive(false);
+            lose.gameObject.SetActive(false);
+            pause.gameObject.SetActive(false);
         }
 
         private RectTransform _doorsRoot;
@@ -652,7 +960,7 @@ namespace BlockOut.View
             _doorViews.Clear();
 
             // Leave room for the doors on both sides.
-            float cellsAcross = Mathf.Max(_board.Width, _board.Height) + DoorThickness * 2f + 0.4f;
+            float cellsAcross = Mathf.Max(_board.Width, _board.Height) + DoorThickness * 2f + 0.1f;
             _cell = BoardArea / cellsAcross;
             float door = _cell * DoorThickness;
             var gridSize = new Vector2(_board.Width * _cell, _board.Height * _cell);
@@ -660,9 +968,14 @@ namespace BlockOut.View
             Sprite frameArt = Skin.Find("frame");
             Image frame = UiFactory.Box("Frame", _boardRect, frameArt != null ? Color.white : Palette.Frame,
                 frameArt != null ? frameArt : Sprites.Rounded);
-            UiFactory.Place(frame.rectTransform, Vector2.zero, gridSize + Vector2.one * (door * 2f + 12f));
+            // The frame is the grid plus a rim as wide as the doors are thick, so it hugs the cells. The sprite's
+            // border is only as wide as its decoration, and the multiplier stretches that decoration to the width of a
+            // door, so the rings run right up to the cells. The bottom rim carries the dark lip, so it is a little deeper.
+            float lip = frameArt != null ? door * (FrameArtLip / FrameArtBorder - 1f) : 0f;
+            UiFactory.Place(frame.rectTransform, new Vector2(0f, -lip * 0.5f), gridSize + new Vector2(door * 2f, door * 2f + lip));
+            if (frameArt != null) frame.pixelsPerUnitMultiplier = FrameArtBorder / door;
 
-            Image floor = UiFactory.Box("Floor", _boardRect, Palette.Background);
+            Image floor = UiFactory.Box("Floor", _boardRect, Palette.Floor);
             UiFactory.Place(floor.rectTransform, Vector2.zero, gridSize);
 
             // Groups keep the Hierarchy readable: Cells, Walls, Doors, then Blocks on top.
@@ -760,15 +1073,19 @@ namespace BlockOut.View
 
             // Studs: one set per cell, so bars and big blocks look like bricks without art for every shape.
             // The symbol's cell has none, so the two never sit on top of each other.
-            Sprite studArt = Skin.Find("block_studs");
-            Sprite studs = studArt != null ? studArt : Sprites.Studs;
-            Color studColor = studArt != null ? Color.white : new Color(1f, 1f, 1f, 0.28f);
-            foreach (GridPos c in b.Cells)
+            // They are off by default (ShowStuds), which leaves each block a clean, flat colour.
+            if (ShowStuds)
             {
-                if (c == middle) continue;
+                Sprite studArt = Skin.Find("block_studs");
+                Sprite studs = studArt != null ? studArt : Sprites.Studs;
+                Color studColor = studArt != null ? Color.white : new Color(1f, 1f, 1f, 0.28f);
+                foreach (GridPos c in b.Cells)
+                {
+                    if (c == middle) continue;
 
-                Image mark = UiFactory.Box("Studs", root, studColor, studs);
-                UiFactory.Place(mark.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
+                    Image mark = UiFactory.Box("Studs", root, studColor, studs);
+                    UiFactory.Place(mark.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
+                }
             }
 
             // Slightly see-through, so the white mark does not outshine the block.
@@ -830,7 +1147,7 @@ namespace BlockOut.View
 
         private void BuildDoor(Door door, float thickness)
         {
-            float length = (door.To - door.From + 1) * _cell - 6f;
+            float length = (door.To - door.From + 1) * _cell - 2f; // the full span of its cells, a hair short so neighbours do not touch
             float middle = (door.From + door.To) * 0.5f;
             float halfWidth = _board.Width * _cell * 0.5f;
             float halfHeight = _board.Height * _cell * 0.5f;
@@ -881,9 +1198,13 @@ namespace BlockOut.View
             image.rectTransform.localRotation = turn;
             _doorViews.Add(new DoorView { Door = door, Image = image });
 
+            // A door is just the coloured bar: no arrow and, by default, no mark. The colour says which block fits.
+            // Switch ShowDoorSymbols on to put the colour-blind mark back in the middle of each door.
+            if (!ShowDoorSymbols) return;
+
             Image symbol = UiFactory.Box("Symbol", image.transform, SymbolTint,
                 Skin.Pick("symbol_" + door.Color, Sprites.For(Palette.SymbolFor(door.Color))));
-            UiFactory.Place(symbol.rectTransform, Vector2.zero, Vector2.one * (thickness * 0.8f));
+            UiFactory.Place(symbol.rectTransform, Vector2.zero, Vector2.one * (thickness * 0.55f));
             symbol.rectTransform.localRotation = Quaternion.Inverse(turn); // the mark stays upright
         }
     }
