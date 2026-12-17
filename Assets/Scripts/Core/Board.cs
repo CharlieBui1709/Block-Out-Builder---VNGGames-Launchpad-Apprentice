@@ -272,16 +272,77 @@ namespace BlockOut.Core
 
                     // The door has to be as wide as the whole block, not only the cells that reach it,
                     // so an L can never squeeze through a door narrower than its bounding box.
-                    bool wideEnough = door.Side == Side.Top || door.Side == Side.Bottom
-                        ? anchor.X >= door.From && anchor.X + block.Width - 1 <= door.To
-                        : anchor.Y >= door.From && anchor.Y + block.Height - 1 <= door.To;
-                    if (!wideEnough) return Fit.Blocked;
+                    if (!DoorIsWideEnough(door, block, anchor)) return Fit.Blocked;
 
                     outside = true;
                 }
             }
 
             return outside ? Fit.Exit : Fit.Free;
+        }
+
+        private static bool DoorIsWideEnough(Door door, Block block, GridPos anchor)
+        {
+            return door.Side == Side.Top || door.Side == Side.Bottom
+                ? anchor.X >= door.From && anchor.X + block.Width - 1 <= door.To
+                : anchor.Y >= door.From && anchor.Y + block.Height - 1 <= door.To;
+        }
+
+        /// <summary>
+        /// True when a drag towards <paramref name="release"/> ends against a door of the block's own colour that
+        /// is too narrow for it, and nothing else (no wall, no other block, no door of another colour) is in the way.
+        /// The screen uses it to say "Too wide" instead of "Blocked". It changes nothing on the board.
+        /// </summary>
+        public bool IsStoppedByNarrowDoor(string blockId, GridPos release)
+        {
+            if (!_blocksById.TryGetValue(blockId, out Block block) || block.Exited) return false;
+
+            GridPos from = block.Position;
+            if (from.Equals(release) || (release.X != from.X && release.Y != from.Y)) return false;
+
+            int dx = Math.Sign(release.X - from.X);
+            int dy = Math.Sign(release.Y - from.Y);
+
+            GridPos p = from;
+            while (true)
+            {
+                p = new GridPos(p.X + dx, p.Y + dy);
+
+                Fit fit = Probe(block, p, false);
+                if (fit == Fit.Exit) return false;
+                if (fit == Fit.Blocked) return OnlyDoorWidthStopsBlock(block, p);
+                if (p.Equals(release)) return false;
+            }
+        }
+
+        // At least one cell reaches a door of the block's colour, and the block still cannot go through
+        // because another cell has no such door beside it, or the door does not cover the block's whole width.
+        private bool OnlyDoorWidthStopsBlock(Block block, GridPos anchor)
+        {
+            bool reachesDoor = false;
+            bool tooNarrow = false;
+            foreach (GridPos c in block.Cells)
+            {
+                var p = new GridPos(anchor.X + c.X, anchor.Y + c.Y);
+                if (IsInside(p))
+                {
+                    int other = _occupant[p.Y * Width + p.X];
+                    if (_wallAt[p.Y * Width + p.X] || (other != 0 && other != block.Index + 1)) return false;
+                    continue;
+                }
+
+                if (TryGetDoorAt(p, out Door door) && door.Color == block.Color)
+                {
+                    reachesDoor = true;
+                    if (!DoorIsWideEnough(door, block, anchor)) tooNarrow = true;
+                }
+                else
+                {
+                    tooNarrow = true;
+                }
+            }
+
+            return reachesDoor && tooNarrow;
         }
 
         /// <summary>

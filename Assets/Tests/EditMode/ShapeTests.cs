@@ -194,6 +194,74 @@ namespace BlockOut.Tests
         }
 
         [Test]
+        public void IsStoppedByNarrowDoor_IsTrue_ForAWideBarAtANarrowDoorOfItsColour()
+        {
+            var board = new Board(Level(5, 5,
+                new[] { Rect("bar", "red", 1, 2, 2, 1) },
+                new[] { Door("top", 1, 1, "red") }));
+
+            Assert.IsTrue(board.IsStoppedByNarrowDoor("bar", new GridPos(1, -1)));
+        }
+
+        [Test]
+        public void IsStoppedByNarrowDoor_IsTrue_ForAnLAtADoorNarrowerThanItsBoundingBox()
+        {
+            // One cell of the L's foot reaches the red door, but the cell beside it has no door.
+            var board = new Board(Level(6, 6,
+                new[] { RedL(1, 3) },
+                new[] { Door("bottom", 1, 1, "red") }));
+
+            Assert.IsTrue(board.IsStoppedByNarrowDoor("L", new GridPos(1, 5)));
+        }
+
+        [Test]
+        public void IsStoppedByNarrowDoor_IsFalse_WhenTheDoorIsWideEnough()
+        {
+            var board = new Board(Level(5, 5,
+                new[] { Rect("bar", "red", 1, 2, 2, 1) },
+                new[] { Door("top", 1, 2, "red") }));
+
+            Assert.IsFalse(board.IsStoppedByNarrowDoor("bar", new GridPos(1, -1)));
+        }
+
+        [Test]
+        public void IsStoppedByNarrowDoor_IsFalse_ForADoorOfAnotherColour()
+        {
+            var board = new Board(Level(5, 5,
+                new[] { Rect("bar", "red", 1, 2, 2, 1) },
+                new[] { Door("top", 1, 2, "blue") }));
+
+            Assert.IsFalse(board.IsStoppedByNarrowDoor("bar", new GridPos(1, -1)));
+        }
+
+        [Test]
+        public void IsStoppedByNarrowDoor_IsFalse_WhenAWallOrBlockIsInTheWay()
+        {
+            var walled = new Board(Level(5, 5,
+                new[] { Rect("bar", "red", 1, 3, 2, 1) },
+                new[] { Door("top", 1, 1, "red") },
+                Wall(1, 1)));
+            Assert.IsFalse(walled.IsStoppedByNarrowDoor("bar", new GridPos(1, -1)));
+
+            var crowded = new Board(Level(5, 5,
+                new[] { Rect("bar", "red", 1, 3, 2, 1), Dot("dot", "blue", 2, 1) },
+                new[] { Door("top", 1, 1, "red") }));
+            Assert.IsFalse(crowded.IsStoppedByNarrowDoor("bar", new GridPos(1, -1)));
+        }
+
+        [Test]
+        public void IsStoppedByNarrowDoor_IsFalse_ForADotThatSimplyHitsTheEdge_AndChangesNothing()
+        {
+            var board = new Board(Level(5, 5,
+                new[] { Dot("dot", "red", 1, 2) },
+                new[] { Door("top", 3, 3, "red") }));
+
+            Assert.IsFalse(board.IsStoppedByNarrowDoor("dot", new GridPos(1, -1)));
+            Assert.AreEqual(new GridPos(1, 2), board.GetBlock("dot").Position);
+            Assert.AreEqual(0, board.MovesCount);
+        }
+
+        [Test]
         public void BlockThatDoesNotFitAtItsStart_IsRejected()
         {
             Assert.Throws<System.ArgumentException>(() => new Board(Level(4, 4,

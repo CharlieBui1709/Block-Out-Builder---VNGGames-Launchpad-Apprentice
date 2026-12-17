@@ -22,6 +22,7 @@ namespace BlockOut.View
         private const float DoorThickness = 0.45f; // in cells
         private const float AxisThreshold = 0.25f; // in cells
         private const float CountdownSeconds = 3f;
+        private static readonly Color SymbolTint = new Color(1f, 1f, 1f, 0.78f); // the colour-blind marks
 
         private LevelData[] _levels;
         private int _levelIndex;
@@ -323,6 +324,7 @@ namespace BlockOut.View
             view.SetLifted(false);
 
             Block block = _board.GetBlock(view.Id);
+            string stopMessage = _board.IsStoppedByNarrowDoor(view.Id, _release) ? "Too wide" : "Blocked";
             MoveResult result = _board.Drag(view.Id, _release);
             switch (result.Kind)
             {
@@ -332,12 +334,12 @@ namespace BlockOut.View
                     break;
                 case MoveKind.Moved:
                     view.MoveTo(BlockCentre(block, result.To));
-                    if (result.To != _wanted) Toast("Blocked");
+                    if (result.To != _wanted) Toast(stopMessage);
                     break;
                 case MoveKind.Blocked:
                     view.MoveTo(BlockCentre(block, result.From));
                     view.Shake();
-                    Toast("Blocked");
+                    Toast(stopMessage);
                     break;
                 default:
                     view.MoveTo(BlockCentre(block, block.Position));
@@ -605,11 +607,11 @@ namespace BlockOut.View
         /// Editor only: fills the saved scene with a sample of what Play mode draws, namely the last level on the
         /// board, the HUD numbers and a hidden sample of the result card. Play mode clears and rebuilds all of it.
         /// </summary>
-        public void BuildPreview()
+        public void BuildPreview(int levelIndex = -1)
         {
             if (_root == null || !LoadLevels()) return;
 
-            _levelIndex = _levels.Length - 1;
+            _levelIndex = levelIndex >= 0 && levelIndex < _levels.Length ? levelIndex : _levels.Length - 1;
             _board = new Board(_levels[_levelIndex]);
             BuildBoard();
 
@@ -704,12 +706,12 @@ namespace BlockOut.View
                 _views.Add(b.Id, BuildBlock(b));
         }
 
-        // A block is drawn as a few rounded rectangles: its cells are merged into as few rectangles as
-        // possible, and rectangles that touch are joined by a small bridge. A bar or a square is one
-        // rectangle. Studs are drawn once per cell on top. Pointer events bubble up to the root.
+        // A block is drawn as a few rounded rectangles that may overlap (see MaximalRectangles), with one
+        // outline round the whole shape. A bar or a square is a single rectangle. Studs are drawn once per
+        // cell on top. Pointer events bubble up to the root.
         private BlockView BuildBlock(Block b)
         {
-            const float gap = 10f;
+            const float gap = 4f; // blocks sit nearly shoulder to shoulder, like bricks
 
             Sprite art = Skin.Coloured("block", b.Color, out bool alreadyColoured);
             Sprite sprite = art != null ? art : Sprites.Rounded;
@@ -718,47 +720,29 @@ namespace BlockOut.View
             RectTransform root = UiFactory.Rect("Block " + b.Id, _blocksRoot);
             UiFactory.Place(root, Vector2.zero, new Vector2(b.Width * _cell, b.Height * _cell));
 
-            List<RectInt> pieces = SplitIntoRectangles(b);
-            var pieceOf = new Dictionary<GridPos, int>();
-            for (int i = 0; i < pieces.Count; i++)
+            // Two passes: first a dark, slightly larger copy of every rectangle (the edge), then the faces on top.
+            // Because the edge is drawn for all rectangles before any face, the edge inside an overlap is covered
+            // and only the outline of the whole shape is left.
+            List<RectInt> pieces = MaximalRectangles(b);
+            const float edgeWidth = 3f;
+            Color edge = Color.Lerp(color, Color.black, 0.7f);
+            foreach (RectInt piece in pieces)
             {
-                RectInt piece = pieces[i];
-                for (int y = piece.y; y < piece.y + piece.height; y++)
-                    for (int x = piece.x; x < piece.x + piece.width; x++)
-                        pieceOf[new GridPos(x, y)] = i;
+                Image outline = UiFactory.Box("Edge", root, edge, sprite);
+                UiFactory.Place(outline.rectTransform, PieceCentre(b, piece),
+                    new Vector2(piece.width * _cell - gap + edgeWidth * 2f, piece.height * _cell - gap + edgeWidth * 2f));
+                outline.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0f, -7f);
+            }
 
+            // Tall rectangles first, wide ones last: the wide bar's flat bottom edge and lip then run unbroken
+            // under the tall one. (The other order leaves a notch in the lip.)
+            pieces.Sort((a, c) => (a.width - a.height).CompareTo(c.width - c.height));
+            foreach (RectInt piece in pieces)
+            {
                 Image body = UiFactory.Box("Body", root, color, sprite);
                 body.raycastTarget = true;
                 UiFactory.Place(body.rectTransform, PieceCentre(b, piece),
                     new Vector2(piece.width * _cell - gap, piece.height * _cell - gap));
-                body.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0f, -7f);
-            }
-
-            // A bridge wherever two different rectangles touch.
-            foreach (GridPos c in b.Cells)
-            {
-                foreach (GridPos next in new[] { new GridPos(c.X + 1, c.Y), new GridPos(c.X, c.Y + 1) })
-                {
-                    if (!pieceOf.TryGetValue(next, out int other) || other == pieceOf[c]) continue;
-
-                    bool horizontal = next.X != c.X;
-                    Image bridge = UiFactory.Box("Bridge", root, color);
-                    bridge.raycastTarget = true;
-                    // A little narrower than the rectangles so it does not poke out at their rounded corners.
-                    float neck = _cell - gap - 28f;
-                    UiFactory.Place(bridge.rectTransform, (LocalCentre(b, c) + LocalCentre(b, next)) * 0.5f,
-                        horizontal ? new Vector2(gap + 4f, neck) : new Vector2(neck, gap + 4f));
-                }
-            }
-
-            // Studs: one set per cell, so bars and big blocks look like bricks without art for every shape.
-            Sprite studArt = Skin.Find("block_studs");
-            Sprite studs = studArt != null ? studArt : Sprites.Studs;
-            Color studColor = studArt != null ? Color.white : new Color(1f, 1f, 1f, 0.28f);
-            foreach (GridPos c in b.Cells)
-            {
-                Image mark = UiFactory.Box("Studs", root, studColor, studs);
-                UiFactory.Place(mark.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
             }
 
             // The symbol goes on the cell closest to the middle of the block.
@@ -774,7 +758,21 @@ namespace BlockOut.View
                 }
             }
 
-            Image symbol = UiFactory.Box("Symbol", root, Color.white,
+            // Studs: one set per cell, so bars and big blocks look like bricks without art for every shape.
+            // The symbol's cell has none, so the two never sit on top of each other.
+            Sprite studArt = Skin.Find("block_studs");
+            Sprite studs = studArt != null ? studArt : Sprites.Studs;
+            Color studColor = studArt != null ? Color.white : new Color(1f, 1f, 1f, 0.28f);
+            foreach (GridPos c in b.Cells)
+            {
+                if (c == middle) continue;
+
+                Image mark = UiFactory.Box("Studs", root, studColor, studs);
+                UiFactory.Place(mark.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
+            }
+
+            // Slightly see-through, so the white mark does not outshine the block.
+            Image symbol = UiFactory.Box("Symbol", root, SymbolTint,
                 Skin.Pick("symbol_" + b.Color, Sprites.For(Palette.SymbolFor(b.Color))));
             UiFactory.Place(symbol.rectTransform, LocalCentre(b, middle), Vector2.one * (_cell * 0.45f));
 
@@ -783,40 +781,42 @@ namespace BlockOut.View
             return view;
         }
 
-        // Merges the cells of a block into rectangles, scanning row by row: take a run of cells to the
-        // right, then grow it downwards while the rows below have the same run.
-        private static List<RectInt> SplitIntoRectangles(Block b)
+        // Every rectangle of cells that lies inside the block and cannot grow by a row or column. A bar or a
+        // square gives one; an L gives two that overlap in its corner cell.
+        private static List<RectInt> MaximalRectangles(Block b)
         {
-            var free = new HashSet<GridPos>(b.Cells);
-            var pieces = new List<RectInt>();
+            var cells = new HashSet<GridPos>(b.Cells);
+            var result = new List<RectInt>();
 
             for (int y = 0; y < b.Height; y++)
             {
                 for (int x = 0; x < b.Width; x++)
                 {
-                    if (!free.Contains(new GridPos(x, y))) continue;
+                    for (int h = 1; y + h <= b.Height; h++)
+                    {
+                        for (int w = 1; x + w <= b.Width; w++)
+                        {
+                            var r = new RectInt(x, y, w, h);
+                            if (!Filled(cells, r)) continue;
 
-                    int width = 1;
-                    while (free.Contains(new GridPos(x + width, y))) width++;
-
-                    int height = 1;
-                    while (RunIsFree(free, x, y + height, width)) height++;
-
-                    for (int dy = 0; dy < height; dy++)
-                        for (int dx = 0; dx < width; dx++)
-                            free.Remove(new GridPos(x + dx, y + dy));
-
-                    pieces.Add(new RectInt(x, y, width, height));
+                            bool grows = Filled(cells, new RectInt(x - 1, y, w + 1, h))
+                                || Filled(cells, new RectInt(x, y, w + 1, h))
+                                || Filled(cells, new RectInt(x, y - 1, w, h + 1))
+                                || Filled(cells, new RectInt(x, y, w, h + 1));
+                            if (!grows) result.Add(r);
+                        }
+                    }
                 }
             }
 
-            return pieces;
+            return result;
         }
 
-        private static bool RunIsFree(HashSet<GridPos> free, int x, int y, int width)
+        private static bool Filled(HashSet<GridPos> cells, RectInt r)
         {
-            for (int i = 0; i < width; i++)
-                if (!free.Contains(new GridPos(x + i, y))) return false;
+            for (int y = r.y; y < r.y + r.height; y++)
+                for (int x = r.x; x < r.x + r.width; x++)
+                    if (!cells.Contains(new GridPos(x, y))) return false;
             return true;
         }
 
@@ -881,7 +881,7 @@ namespace BlockOut.View
             image.rectTransform.localRotation = turn;
             _doorViews.Add(new DoorView { Door = door, Image = image });
 
-            Image symbol = UiFactory.Box("Symbol", image.transform, Color.white,
+            Image symbol = UiFactory.Box("Symbol", image.transform, SymbolTint,
                 Skin.Pick("symbol_" + door.Color, Sprites.For(Palette.SymbolFor(door.Color))));
             UiFactory.Place(symbol.rectTransform, Vector2.zero, Vector2.one * (thickness * 0.8f));
             symbol.rectTransform.localRotation = Quaternion.Inverse(turn); // the mark stays upright
