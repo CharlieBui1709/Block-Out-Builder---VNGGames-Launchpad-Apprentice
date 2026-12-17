@@ -155,6 +155,39 @@ namespace BlockOut.Core
             return landing.Equals(from) ? MoveResult.Blocked(from) : MoveResult.Moved(from, landing);
         }
 
+        private static readonly int[] StepX = { 0, 1, 0, -1 };
+        private static readonly int[] StepY = { -1, 0, 1, 0 };
+
+        /// <summary>
+        /// Lists every distinct result a block can reach with one drag: each free cell along the four
+        /// straight lines, plus leaving through a door of its colour. It matches what
+        /// <see cref="Preview"/> returns for each of those release cells, in one pass.
+        /// </summary>
+        public void CollectMoves(Block block, List<MoveResult> moves)
+        {
+            if (block.Exited) return;
+
+            GridPos from = block.Position;
+            for (int d = 0; d < 4; d++)
+            {
+                GridPos p = from;
+                while (true)
+                {
+                    p = new GridPos(p.X + StepX[d], p.Y + StepY[d]);
+
+                    if (TryGetDoorAt(p, out Door door))
+                    {
+                        if (door.Color == block.Color)
+                            moves.Add(MoveResult.Exited(from, p));
+                        break;
+                    }
+
+                    if (!IsInside(p) || IsOccupied(p, block)) break;
+                    moves.Add(MoveResult.Moved(from, p));
+                }
+            }
+        }
+
         public bool IsInside(GridPos p) => p.X >= 0 && p.X < Width && p.Y >= 0 && p.Y < Height;
 
         private bool IsOccupied(GridPos p, Block moving)

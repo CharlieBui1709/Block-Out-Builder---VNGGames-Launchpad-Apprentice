@@ -211,5 +211,27 @@ namespace BlockOut.Tests
             Assert.IsFalse(board.GetBlock("red1").Exited);
             Assert.AreEqual(0, board.MovesCount);
         }
+
+        // The solver uses CollectMoves while the game uses Preview. They must never disagree.
+        [Test]
+        public void CollectMoves_MatchesPreviewForEveryLevelAtStart()
+        {
+            foreach (LevelData level in LoadLevels().levels)
+            {
+                var board = new Board(level);
+                foreach (Block block in board.Blocks)
+                {
+                    var moves = new System.Collections.Generic.List<MoveResult>();
+                    board.CollectMoves(block, moves);
+
+                    foreach (MoveResult move in moves)
+                    {
+                        MoveResult preview = board.Preview(block.Id, move.To);
+                        Assert.AreEqual(move.Kind, preview.Kind, "level " + level.id + " " + block.Id + " to " + move.To);
+                        Assert.AreEqual(move.To, preview.To, "level " + level.id + " " + block.Id + " to " + move.To);
+                    }
+                }
+            }
+        }
     }
 }

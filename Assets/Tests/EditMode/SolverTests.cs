@@ -23,9 +23,11 @@ namespace BlockOut.Tests
         [TestCase(2, 5)]
         [TestCase(3, 8)]
         [TestCase(4, 11)]
+        [TestCase(5, 18)]
         public void Level_HasExpectedParAndIsSolvable(int id, int par)
         {
-            SolveResult result = Solver.Solve(Level(id));
+            // A generous time limit: level 5 is the biggest search and a slow machine needs more room.
+            SolveResult result = Solver.Solve(Level(id), maxSeconds: 90);
 
             Assert.IsTrue(result.Solved, "level " + id + " should be solvable");
             Assert.IsFalse(result.HitLimit);

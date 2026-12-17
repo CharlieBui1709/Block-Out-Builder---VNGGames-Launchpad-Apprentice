@@ -7,7 +7,7 @@ namespace BlockOut.Core
     {
         public bool Solved;
 
-        /// <summary>True when the search stopped at the state limit before finishing.</summary>
+        /// <summary>True when the search stopped at a limit before finishing.</summary>
         public bool HitLimit;
 
         /// <summary>Fewest moves that clear the board. Only meaningful when <see cref="Solved"/> is true.</summary>
@@ -20,7 +20,7 @@ namespace BlockOut.Core
     }
 
     /// <summary>
-    /// A* search over board states. Every move comes from <see cref="Board.Preview"/>, so the solver
+    /// A* search over board states. Every move comes from <see cref="Board.CollectMoves"/>, so the solver
     /// follows exactly the same rules as the game. The timer is not part of the search.
     /// The estimate is the sum, over blocks, of the fewest moves each would need on its own
     /// (ignoring the other blocks). That never overestimates, so the answer is the true minimum.
@@ -32,7 +32,7 @@ namespace BlockOut.Core
         private static readonly int[] Dx = { 0, 1, 0, -1 };
         private static readonly int[] Dy = { -1, 0, 1, 0 };
 
-        public static SolveResult Solve(LevelData level, int maxStates = 1000000, double maxSeconds = 20.0)
+        public static SolveResult Solve(LevelData level, int maxStates = 3000000, double maxSeconds = 20.0)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             int popped = 0;
@@ -55,17 +55,22 @@ namespace BlockOut.Core
             foreach (string color in groups.Keys)
                 costs[color] = RelaxedCosts(board, color);
 
+            var blockCosts = new int[count][];
+            for (int i = 0; i < count; i++)
+                blockCosts[i] = costs[blocks[i].Color];
+
             int Estimate(int[] state)
             {
                 int total = 0;
                 for (int i = 0; i < count; i++)
-                    if (state[i] >= 0) total += costs[blocks[i].Color][state[i]];
+                    if (state[i] >= 0) total += blockCosts[i][state[i]];
                 return total;
             }
 
+            var members2 = new List<List<int>>(groups.Values);
             void Canonicalize(int[] state)
             {
-                foreach (List<int> members in groups.Values)
+                foreach (List<int> members in members2)
                 {
                     if (members.Count < 2) continue;
                     var values = new int[members.Count];
@@ -84,7 +89,8 @@ namespace BlockOut.Core
             var parents = new List<int> { -1 };
             var steps = new List<string> { null };
             var costSoFar = new List<int> { 0 };
-            var best = new Dictionary<string, int> { { Key(start), 0 } };
+            var best = new BestCosts(count, board.Width * board.Height);
+            best.Set(start, 0);
 
             int startEstimate = Estimate(start);
             if (startEstimate >= Unreachable)
@@ -109,6 +115,7 @@ namespace BlockOut.Core
             }
 
             Push(0, startEstimate);
+            var moves = new List<MoveResult>();
 
             for (int f = 0; f < buckets.Count; f++)
             {
@@ -118,7 +125,7 @@ namespace BlockOut.Core
                     int[] state = states[head];
                     int g = costSoFar[head];
 
-                    if (best[Key(state)] < g) continue; // a cheaper way here was found later
+                    if (best.Get(state) < g) continue; // a cheaper way here was found later
 
                     // Keep the editor responsive: give up on a level that takes too long.
                     if ((++popped & 1023) == 0 && clock.Elapsed.TotalSeconds > maxSeconds)
@@ -131,7 +138,7 @@ namespace BlockOut.Core
                     if (IsGoal(state))
                         return Finish(result, head, parents, steps, states.Count);
 
-                    // Put the shared board into this state. Only the block positions matter to Preview.
+                    // Put the shared board into this state.
                     for (int i = 0; i < count; i++)
                     {
                         blocks[i].Exited = state[i] < 0;
@@ -144,50 +151,34 @@ namespace BlockOut.Core
                         if (state[i] < 0) continue;
 
                         Block block = blocks[i];
-                        GridPos from = block.Position;
+                        moves.Clear();
+                        board.CollectMoves(block, moves);
 
-                        for (int d = 0; d < 4; d++)
+                        foreach (MoveResult move in moves)
                         {
-                            int x = from.X;
-                            int y = from.Y;
-                            while (true)
+                            int[] next = (int[])state.Clone();
+                            next[i] = move.Kind == MoveKind.Exited ? -1 : move.To.Y * width + move.To.X;
+                            Canonicalize(next);
+
+                            int nextCost = g + 1;
+                            if (best.TryGet(next, out int known) && nextCost >= known) continue;
+
+                            best.Set(next, nextCost);
+                            states.Add(next);
+                            parents.Add(head);
+                            costSoFar.Add(nextCost);
+                            steps.Add(block.Color + " " + move.From + " to " + move.To
+                                + (move.Kind == MoveKind.Exited ? " (exits)" : ""));
+
+                            int estimate = Estimate(next);
+                            if (estimate < Unreachable)
+                                Push(states.Count - 1, nextCost + estimate);
+
+                            if (states.Count >= maxStates)
                             {
-                                x += Dx[d];
-                                y += Dy[d];
-                                var release = new GridPos(x, y);
-
-                                MoveResult move = board.Preview(block.Id, release);
-                                if (move.CountsAsMove)
-                                {
-                                    int[] next = (int[])state.Clone();
-                                    next[i] = move.Kind == MoveKind.Exited ? -1 : move.To.Y * width + move.To.X;
-                                    Canonicalize(next);
-
-                                    string key = Key(next);
-                                    int nextCost = g + 1;
-                                    if (!best.TryGetValue(key, out int known) || nextCost < known)
-                                    {
-                                        best[key] = nextCost;
-                                        states.Add(next);
-                                        parents.Add(head);
-                                        costSoFar.Add(nextCost);
-                                        steps.Add(block.Color + " " + from + " to " + move.To
-                                            + (move.Kind == MoveKind.Exited ? " (exits)" : ""));
-
-                                        int estimate = Estimate(next);
-                                        if (estimate < Unreachable)
-                                            Push(states.Count - 1, nextCost + estimate);
-
-                                        if (states.Count >= maxStates)
-                                        {
-                                            result.HitLimit = true;
-                                            result.StatesVisited = states.Count;
-                                            return result;
-                                        }
-                                    }
-                                }
-
-                                if (!board.IsInside(release)) break;
+                                result.HitLimit = true;
+                                result.StatesVisited = states.Count;
+                                return result;
                             }
                         }
                     }
@@ -276,12 +267,56 @@ namespace BlockOut.Core
             return true;
         }
 
-        private static string Key(int[] state)
+        /// <summary>
+        /// The cheapest known cost to reach each state. States are packed into one 64-bit number when
+        /// they fit (the usual case), which is much faster than building a string for every state.
+        /// </summary>
+        private sealed class BestCosts
         {
-            var chars = new char[state.Length];
-            for (int i = 0; i < state.Length; i++)
-                chars[i] = (char)(state[i] + 1);
-            return new string(chars);
+            private readonly int _bits;
+            private readonly bool _packed;
+            private readonly Dictionary<ulong, int> _byNumber = new Dictionary<ulong, int>();
+            private readonly Dictionary<string, int> _byText = new Dictionary<string, int>();
+
+            public BestCosts(int blockCount, int cellCount)
+            {
+                _bits = 1;
+                while ((1 << _bits) < cellCount + 1) _bits++;
+                _packed = blockCount * _bits <= 64;
+            }
+
+            public bool TryGet(int[] state, out int cost)
+            {
+                return _packed ? _byNumber.TryGetValue(Pack(state), out cost) : _byText.TryGetValue(Text(state), out cost);
+            }
+
+            public int Get(int[] state)
+            {
+                TryGet(state, out int cost);
+                return cost;
+            }
+
+            public void Set(int[] state, int cost)
+            {
+                if (_packed) _byNumber[Pack(state)] = cost;
+                else _byText[Text(state)] = cost;
+            }
+
+            private ulong Pack(int[] state)
+            {
+                ulong key = 0;
+                foreach (int value in state)
+                    key = (key << _bits) | (ulong)(value + 1);
+                return key;
+            }
+
+            private static string Text(int[] state)
+            {
+                var chars = new char[state.Length];
+                for (int i = 0; i < state.Length; i++)
+                    chars[i] = (char)(state[i] + 1);
+                return new string(chars);
+            }
         }
     }
 }
