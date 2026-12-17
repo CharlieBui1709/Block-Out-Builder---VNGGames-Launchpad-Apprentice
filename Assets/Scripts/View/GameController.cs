@@ -34,10 +34,21 @@ namespace BlockOut.View
         private float _cell;
 
         private readonly Dictionary<string, BlockView> _views = new Dictionary<string, BlockView>();
+        private readonly List<DoorView> _doorViews = new List<DoorView>();
+        private int _lastDigit;
+
+        private sealed class DoorView
+        {
+            public Door Door;
+            public Image Image;
+        }
 
         // Fixed screen objects. They are built once in the editor (Tools > Block Out > Build Game Scene)
         // so they show up in the Hierarchy in Edit mode. The board itself is generated from levels.json.
+        // The UI is split over four canvases under one "UI" object: BackgroundCanvas, BoardCanvas,
+        // HudCanvas (_root) and OverlayCanvas (win, lose and pause cards), drawn in that order.
         [SerializeField] private RectTransform _root;
+        [SerializeField] private RectTransform _overlayRoot;
         [SerializeField] private RectTransform _boardRect;
         [SerializeField] private Text _levelText;
         [SerializeField] private Text _movesText;
@@ -61,11 +72,10 @@ namespace BlockOut.View
         private void Start()
         {
             if (_root == null) BuildScreen(); // the scene was not prepared in the editor
+            if (_overlayRoot == null) _overlayRoot = _root; // a scene saved before the overlay canvas existed
             WireScreen();
 
-            TextAsset asset = Resources.Load<TextAsset>("levels");
-            LevelsFile file = asset != null ? JsonUtility.FromJson<LevelsFile>(asset.text) : null;
-            if (file == null || file.levels == null || file.levels.Length == 0)
+            if (!LoadLevels())
             {
                 _state = State.Lost;
                 _toastText.text = "levels.json is missing or empty";
@@ -73,11 +83,20 @@ namespace BlockOut.View
                 return;
             }
 
-            _levels = file.levels;
             StartLevel(0);
         }
 
-        // Things a saved scene cannot keep: button listeners, generated sprites and the default input actions.
+        private bool LoadLevels()
+        {
+            TextAsset asset = Resources.Load<TextAsset>("levels");
+            LevelsFile file = asset != null ? JsonUtility.FromJson<LevelsFile>(asset.text) : null;
+            if (file == null || file.levels == null || file.levels.Length == 0) return false;
+
+            _levels = file.levels;
+            return true;
+        }
+
+        // Things a saved scene cannot keep: button listeners and the default input actions.
         private void WireScreen()
         {
             _restartButton.onClick.RemoveAllListeners();
@@ -85,15 +104,57 @@ namespace BlockOut.View
             _pauseButton.onClick.RemoveAllListeners();
             _pauseButton.onClick.AddListener(Pause);
 
-            foreach (Button button in new[] { _restartButton, _pauseButton })
-            {
-                var image = (Image)button.targetGraphic;
-                image.sprite = Sprites.Rounded;
-                image.type = Image.Type.Sliced;
-            }
+            ApplySkin();
 
             var module = FindAnyObjectByType<InputSystemUIInputModule>();
             if (module != null && module.actionsAsset == null) module.AssignDefaultActions();
+        }
+
+        // Puts the hand-drawn art on the fixed screen objects. It runs in the editor when the scene is
+        // built and again at start-up, so it must be safe to run twice.
+        private void ApplySkin()
+        {
+            Sprite buttonArt = Skin.Find("button");
+            foreach (Button button in new[] { _restartButton, _pauseButton })
+            {
+                var image = (Image)button.targetGraphic;
+                image.sprite = buttonArt != null ? buttonArt : Sprites.Rounded;
+                image.type = Image.Type.Sliced;
+                image.color = Palette.Frame; // the art is plain white, so the game tints it
+            }
+
+            // The saved scene's buttons predate the flat shadow and the press animation, so add them here.
+            UiFactory.StyleButton(_restartButton);
+            UiFactory.StyleButton(_pauseButton);
+            ApplyIcon(_restartButton, "icon_restart");
+            ApplyIcon(_pauseButton, "icon_pause");
+
+            UiFactory.AddOutline(_levelText);
+            UiFactory.AddOutline(_movesText);
+            UiFactory.AddOutline(_timerText);
+
+            // Optional pill behind the timer, only when the art exists.
+            Sprite pill = Skin.Find("pill");
+            if (pill != null && _root.Find("TimerPill") == null)
+            {
+                Image back = UiFactory.Box("TimerPill", _root, Palette.Panel, pill);
+                UiFactory.Place(back.rectTransform, _timerText.rectTransform.anchoredPosition, new Vector2(320f, 110f));
+                back.transform.SetSiblingIndex(_timerText.transform.GetSiblingIndex()); // behind the timer text
+            }
+        }
+
+        // Swaps a button's word for a picture when the art exists. Without it the word stays.
+        private static void ApplyIcon(Button button, string skinName)
+        {
+            Sprite icon = Skin.Find(skinName);
+            if (icon == null || button.transform.Find("Icon") != null) return;
+
+            Text label = button.GetComponentInChildren<Text>();
+            if (label != null) label.text = "";
+
+            Image image = UiFactory.Box("Icon", button.transform, Color.white, icon);
+            float size = ((RectTransform)button.transform).sizeDelta.y * 0.7f;
+            UiFactory.Place(image.rectTransform, Vector2.zero, Vector2.one * size);
         }
 
         // ---------- Level ----------
@@ -122,6 +183,8 @@ namespace BlockOut.View
 
             _timeLeft = level.time;
             _countdown = CountdownSeconds;
+            _lastDigit = 0;
+            _timerText.rectTransform.localScale = Vector3.one;
             _winDelay = 0f;
             _toastLeft = 0f;
             _state = State.Countdown;
@@ -148,7 +211,17 @@ namespace BlockOut.View
             if (_state == State.Countdown)
             {
                 _countdown -= Time.deltaTime;
-                _countdownText.text = Mathf.Max(1, Mathf.CeilToInt(_countdown)).ToString();
+                int digit = Mathf.Max(1, Mathf.CeilToInt(_countdown));
+                RectTransform countdownRect = _countdownText.rectTransform;
+                if (digit != _lastDigit)
+                {
+                    _lastDigit = digit;
+                    countdownRect.localScale = Vector3.one * 1.5f; // each number pops, then settles
+                }
+
+                _countdownText.text = digit.ToString();
+                countdownRect.localScale = Vector3.Lerp(countdownRect.localScale, Vector3.one,
+                    1f - Mathf.Exp(-14f * Time.deltaTime));
                 if (_countdown <= 0f)
                 {
                     _countdownText.gameObject.SetActive(false);
@@ -184,6 +257,10 @@ namespace BlockOut.View
             _timerText.color = color;
             _timerFill.color = color;
             _timerFill.rectTransform.sizeDelta = new Vector2(260f * ratio, 12f);
+
+            // In the last tenth of the time the number beats gently.
+            float beat = ratio < 0.1f && _state == State.Playing ? 1f + 0.06f * Mathf.Abs(Mathf.Sin(Time.time * 4f)) : 1f;
+            _timerText.rectTransform.localScale = Vector3.one * beat;
             _movesText.text = "Moves " + _board.MovesCount;
         }
 
@@ -251,6 +328,7 @@ namespace BlockOut.View
             {
                 case MoveKind.Exited:
                     view.Exit(BlockCentre(block, result.To));
+                    PulseDoorFor(block, result.To);
                     break;
                 case MoveKind.Moved:
                     view.MoveTo(BlockCentre(block, result.To));
@@ -272,6 +350,24 @@ namespace BlockOut.View
             {
                 _state = State.Won;
                 _winDelay = 0.4f; // let the last block leave first
+            }
+        }
+
+        // The door a block leaves through gives a short pulse.
+        private void PulseDoorFor(Block b, GridPos anchor)
+        {
+            foreach (GridPos c in b.Cells)
+            {
+                var p = new GridPos(anchor.X + c.X, anchor.Y + c.Y);
+                if (_board.IsInside(p) || !_board.TryGetDoorAt(p, out Door door)) continue;
+
+                foreach (DoorView v in _doorViews)
+                {
+                    if (v.Door.Side != door.Side || v.Door.From != door.From || v.Door.To != door.To) continue;
+
+                    StartCoroutine(UiTween.Pulse(v.Image.rectTransform, 1.18f, 0.28f));
+                    return;
+                }
             }
         }
 
@@ -341,45 +437,89 @@ namespace BlockOut.View
         {
             CancelDrag();
             _state = State.Lost;
-            ShowOverlay("Time's up", "The timer ran out.", "Retry", Restart, null, null);
+            int left = 0;
+            foreach (Block b in _board.Blocks)
+                if (!b.Exited) left++;
+
+            ShowOverlay("Time's up", left + (left == 1 ? " block is" : " blocks are") + " still on the board.",
+                "Retry", Restart, null, null);
         }
 
         private void ShowWin()
         {
-            string detail = "Moves: " + _board.MovesCount + "\nTime left: " + Mathf.CeilToInt(_timeLeft) + "s";
+            LevelData level = _levels[_levelIndex];
+            int moves = _board.MovesCount;
+            int timeLeft = Mathf.CeilToInt(_timeLeft);
+            bool perfect = level.par > 0 && moves <= level.par;
+
+            // The move count climbs up from 0 when the card appears.
+            string Detail(int shownMoves) =>
+                "Moves: " + shownMoves + (level.par > 0 ? "  (par " + level.par + ")" : "") +
+                "\nTime left: " + timeLeft + "s";
+
+            Text detail;
             if (_levelIndex + 1 < _levels.Length)
-                ShowOverlay("Level clear!", detail, "Next level", () => StartLevel(_levelIndex + 1), "Replay", Restart);
+                detail = ShowOverlay(perfect ? "Perfect!" : "Level clear!", Detail(0), "Next level",
+                    () => StartLevel(_levelIndex + 1), "Replay", Restart);
             else
-                ShowOverlay("All levels clear!", detail, "Play again", () => StartLevel(0), "Replay", Restart);
+                detail = ShowOverlay("All levels clear!", Detail(0), "Play again", () => StartLevel(0), "Replay", Restart);
+
+            StartCoroutine(UiTween.CountUp(detail, Detail, moves, 0.5f));
         }
 
-        private void ShowOverlay(string title, string detail, string primary, Action onPrimary,
+        private Text ShowOverlay(string title, string detail, string primary, Action onPrimary,
             string secondary, Action onSecondary)
         {
             CloseOverlay();
 
-            Image shade = UiFactory.Box("Overlay", _root, new Color(0f, 0f, 0f, 0.65f));
-            shade.raycastTarget = true; // blocks the board behind
-            UiFactory.Stretch(shade.rectTransform);
+            Text detailText = BuildCard("Overlay", title, detail, primary, onPrimary, secondary, onSecondary,
+                out Image shade, out Image card);
             _overlay = shade.gameObject;
 
-            Image card = UiFactory.Box("Card", shade.transform, Palette.Panel, Sprites.Rounded);
+            var fade = shade.gameObject.AddComponent<CanvasGroup>();
+            StartCoroutine(UiTween.PopIn(card.rectTransform, fade, 0.22f));
+            return detailText;
+        }
+
+        // The dimmed backdrop with its card, title, detail and buttons. No animation and no coroutines,
+        // so the editor can build a sample of it too.
+        private Text BuildCard(string name, string title, string detail, string primary, Action onPrimary,
+            string secondary, Action onSecondary, out Image shade, out Image card)
+        {
+            shade = UiFactory.Box(name, _overlayRoot, new Color(0f, 0f, 0f, 0.65f));
+            shade.raycastTarget = true; // blocks the board behind
+            UiFactory.Stretch(shade.rectTransform);
+
+            Sprite panelArt = Skin.Find("panel");
+            card = UiFactory.Box("Card", shade.transform, Palette.Panel,
+                panelArt != null ? panelArt : Sprites.Rounded);
             UiFactory.Place(card.rectTransform, Vector2.zero, new Vector2(620f, 520f));
 
+            // Optional banner behind the title, only when the art exists.
+            Sprite bannerArt = Skin.Find("banner");
+            if (bannerArt != null)
+            {
+                Image banner = UiFactory.Box("Banner", card.transform, Palette.Frame, bannerArt);
+                UiFactory.Place(banner.rectTransform, new Vector2(0f, 170f), new Vector2(600f, 110f));
+            }
+
             Text titleText = UiFactory.Label("Title", card.transform, title, 60, Color.white);
+            UiFactory.AddOutline(titleText);
             UiFactory.Place(titleText.rectTransform, new Vector2(0f, 170f), new Vector2(560f, 80f));
 
             Text detailText = UiFactory.Label("Detail", card.transform, detail, 36, Color.white);
             UiFactory.Place(detailText.rectTransform, new Vector2(0f, 50f), new Vector2(560f, 120f));
 
             UiFactory.Button("Primary", card.transform, primary, new Vector2(0f, -80f), new Vector2(360f, 90f),
-                () => onPrimary());
+                () => onPrimary?.Invoke());
 
             if (secondary != null)
             {
                 UiFactory.Button("Secondary", card.transform, secondary, new Vector2(0f, -190f),
-                    new Vector2(360f, 80f), () => onSecondary());
+                    new Vector2(360f, 80f), () => onSecondary?.Invoke());
             }
+
+            return detailText;
         }
 
         private void CloseOverlay()
@@ -404,19 +544,18 @@ namespace BlockOut.View
                 events.AddComponent<InputSystemUIInputModule>();
             }
 
-            var canvasObject = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasObject.transform.SetParent(transform, false);
-            canvasObject.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            // One "UI" object, four canvases drawn back to front. Only the last three take clicks.
+            var ui = new GameObject("UI");
+            RectTransform backgroundRoot = BuildCanvas("BackgroundCanvas", ui.transform, 0, false);
+            RectTransform boardRoot = BuildCanvas("BoardCanvas", ui.transform, 1, true);
+            _root = BuildCanvas("HudCanvas", ui.transform, 2, true);
+            _overlayRoot = BuildCanvas("OverlayCanvas", ui.transform, 3, true);
 
-            var scaler = canvasObject.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1000f, 1300f);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-
-            _root = (RectTransform)canvasObject.transform;
-
-            Image background = UiFactory.Box("Background", _root, Palette.Background);
+            Image background = UiFactory.Box("Background", backgroundRoot, Palette.Background);
             UiFactory.Stretch(background.rectTransform);
+
+            _boardRect = UiFactory.Rect("Board", boardRoot);
+            UiFactory.Place(_boardRect, new Vector2(0f, -30f), new Vector2(BoardArea, BoardArea));
 
             _levelText = UiFactory.Label("Level", _root, "", 40, Color.white);
             UiFactory.Place(_levelText.rectTransform, new Vector2(-330f, 580f), new Vector2(260f, 60f));
@@ -433,9 +572,6 @@ namespace BlockOut.View
             _restartButton = UiFactory.Button("Restart", _root, "Restart", new Vector2(-330f, 500f), new Vector2(220f, 70f));
             _pauseButton = UiFactory.Button("Pause", _root, "Pause", new Vector2(330f, 500f), new Vector2(220f, 70f));
 
-            _boardRect = UiFactory.Rect("Board", _root);
-            UiFactory.Place(_boardRect, new Vector2(0f, -30f), new Vector2(BoardArea, BoardArea));
-
             _countdownText = UiFactory.Label("Countdown", _root, "", 220, Color.white);
             UiFactory.Place(_countdownText.rectTransform, new Vector2(0f, -30f), new Vector2(400f, 300f));
             _countdownText.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(6f, -6f);
@@ -443,6 +579,61 @@ namespace BlockOut.View
 
             _toastText = UiFactory.Label("Toast", _root, "", 40, Palette.Warning);
             UiFactory.Place(_toastText.rectTransform, new Vector2(0f, -530f), new Vector2(900f, 60f));
+
+            ApplySkin(); // so the art shows in the editor, not only in Play mode
+        }
+
+        private static RectTransform BuildCanvas(string name, Transform parent, int order, bool interactive)
+        {
+            var go = new GameObject(name, typeof(Canvas), typeof(CanvasScaler));
+            go.transform.SetParent(parent, false);
+
+            var canvas = go.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = order;
+
+            var scaler = go.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1000f, 1300f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+
+            if (interactive) go.AddComponent<GraphicRaycaster>();
+            return (RectTransform)go.transform;
+        }
+
+        /// <summary>
+        /// Editor only: fills the saved scene with a sample of what Play mode draws, namely the last level on the
+        /// board, the HUD numbers and a hidden sample of the result card. Play mode clears and rebuilds all of it.
+        /// </summary>
+        public void BuildPreview()
+        {
+            if (_root == null || !LoadLevels()) return;
+
+            _levelIndex = _levels.Length - 1;
+            _board = new Board(_levels[_levelIndex]);
+            BuildBoard();
+
+            _timeLeft = _levels[_levelIndex].time;
+            _levelText.text = "Level " + (_levelIndex + 1) + "/" + _levels.Length;
+            RefreshHud();
+
+            for (int i = _overlayRoot.childCount - 1; i >= 0; i--)
+                DestroyImmediate(_overlayRoot.GetChild(i).gameObject);
+
+            BuildCard("ResultCardPreview", "Level clear!", "Moves: 18  (par 18)\nTime left: 42s", "Next level", null,
+                "Replay", null, out Image shade, out Image _);
+            shade.gameObject.SetActive(false); // tick it on in the Inspector to look at it
+        }
+
+        private RectTransform _doorsRoot;
+        private RectTransform _blocksRoot;
+
+        // An empty group centred on the board, so children keep the board's coordinates.
+        private RectTransform BoardGroup(string name, Vector2 size)
+        {
+            RectTransform group = UiFactory.Rect(name, _boardRect);
+            UiFactory.Place(group, Vector2.zero, size);
+            return group;
         }
 
         private void BuildBoard()
@@ -451,10 +642,12 @@ namespace BlockOut.View
             {
                 GameObject child = _boardRect.GetChild(i).gameObject;
                 child.SetActive(false);
-                Destroy(child);
+                if (Application.isPlaying) Destroy(child);
+                else DestroyImmediate(child);
             }
 
             _views.Clear();
+            _doorViews.Clear();
 
             // Leave room for the doors on both sides.
             float cellsAcross = Mathf.Max(_board.Width, _board.Height) + DoorThickness * 2f + 0.4f;
@@ -462,18 +655,25 @@ namespace BlockOut.View
             float door = _cell * DoorThickness;
             var gridSize = new Vector2(_board.Width * _cell, _board.Height * _cell);
 
-            Image frame = UiFactory.Box("Frame", _boardRect, Palette.Frame, Sprites.Rounded);
+            Sprite frameArt = Skin.Find("frame");
+            Image frame = UiFactory.Box("Frame", _boardRect, frameArt != null ? Color.white : Palette.Frame,
+                frameArt != null ? frameArt : Sprites.Rounded);
             UiFactory.Place(frame.rectTransform, Vector2.zero, gridSize + Vector2.one * (door * 2f + 12f));
 
             Image floor = UiFactory.Box("Floor", _boardRect, Palette.Background);
             UiFactory.Place(floor.rectTransform, Vector2.zero, gridSize);
+
+            // Groups keep the Hierarchy readable: Cells, Walls, Doors, then Blocks on top.
+            RectTransform cellsRoot = BoardGroup("Cells", gridSize);
+            RectTransform wallsRoot = BoardGroup("Walls", gridSize);
+            _doorsRoot = BoardGroup("Doors", gridSize);
 
             Sprite cellArt = Skin.Find("cell");
             for (int y = 0; y < _board.Height; y++)
             {
                 for (int x = 0; x < _board.Width; x++)
                 {
-                    Image cell = UiFactory.Box("Cell", _boardRect, cellArt != null ? Color.white : Palette.Cell,
+                    Image cell = UiFactory.Box("Cell " + x + "," + y, cellsRoot, cellArt != null ? Color.white : Palette.Cell,
                         cellArt != null ? cellArt : Sprites.Rounded);
                     UiFactory.Place(cell.rectTransform, CellCentre(new GridPos(x, y)), Vector2.one * (_cell - 4f));
                 }
@@ -482,7 +682,7 @@ namespace BlockOut.View
             Sprite wallArt = Skin.Find("wall");
             foreach (GridPos wall in _board.Walls)
             {
-                Image block = UiFactory.Box("Wall", _boardRect, wallArt != null ? Color.white : Palette.Wall, wallArt);
+                Image block = UiFactory.Box("Wall", wallsRoot, wallArt != null ? Color.white : Palette.Wall, wallArt);
                 UiFactory.Place(block.rectTransform, CellCentre(wall), Vector2.one * (_cell - 4f));
                 if (wallArt != null) continue;
 
@@ -494,16 +694,19 @@ namespace BlockOut.View
             foreach (Door d in _board.Doors)
                 BuildDoor(d, door);
 
-            _originMark = UiFactory.Box("Origin", _boardRect, new Color(1f, 1f, 1f, 0.18f), Sprites.Rounded);
+            _originMark = UiFactory.Box("Origin", _boardRect, new Color(1f, 1f, 1f, 0.18f),
+                Skin.Pick("origin", Sprites.Rounded));
             UiFactory.Place(_originMark.rectTransform, Vector2.zero, Vector2.one * (_cell - 8f));
             _originMark.gameObject.SetActive(false);
 
+            _blocksRoot = BoardGroup("Blocks", gridSize);
             foreach (Block b in _board.Blocks)
                 _views.Add(b.Id, BuildBlock(b));
         }
 
-        // A block is one rounded rectangle when its cells fill their bounding box, and one rounded square
-        // per cell (joined by small bridges) for other shapes. The pointer events bubble up to the root.
+        // A block is drawn as a few rounded rectangles: its cells are merged into as few rectangles as
+        // possible, and rectangles that touch are joined by a small bridge. A bar or a square is one
+        // rectangle. Studs are drawn once per cell on top. Pointer events bubble up to the root.
         private BlockView BuildBlock(Block b)
         {
             const float gap = 10f;
@@ -512,39 +715,50 @@ namespace BlockOut.View
             Sprite sprite = art != null ? art : Sprites.Rounded;
             Color color = art != null && alreadyColoured ? Color.white : Palette.ColorFor(b.Color);
 
-            RectTransform root = UiFactory.Rect("Block " + b.Id, _boardRect);
+            RectTransform root = UiFactory.Rect("Block " + b.Id, _blocksRoot);
             UiFactory.Place(root, Vector2.zero, new Vector2(b.Width * _cell, b.Height * _cell));
 
-            if (b.IsRectangle)
+            List<RectInt> pieces = SplitIntoRectangles(b);
+            var pieceOf = new Dictionary<GridPos, int>();
+            for (int i = 0; i < pieces.Count; i++)
             {
+                RectInt piece = pieces[i];
+                for (int y = piece.y; y < piece.y + piece.height; y++)
+                    for (int x = piece.x; x < piece.x + piece.width; x++)
+                        pieceOf[new GridPos(x, y)] = i;
+
                 Image body = UiFactory.Box("Body", root, color, sprite);
                 body.raycastTarget = true;
-                UiFactory.Place(body.rectTransform, Vector2.zero,
-                    new Vector2(b.Width * _cell - gap, b.Height * _cell - gap));
+                UiFactory.Place(body.rectTransform, PieceCentre(b, piece),
+                    new Vector2(piece.width * _cell - gap, piece.height * _cell - gap));
                 body.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0f, -7f);
             }
-            else
+
+            // A bridge wherever two different rectangles touch.
+            foreach (GridPos c in b.Cells)
             {
-                var occupied = new HashSet<GridPos>(b.Cells);
-                foreach (GridPos c in b.Cells)
+                foreach (GridPos next in new[] { new GridPos(c.X + 1, c.Y), new GridPos(c.X, c.Y + 1) })
                 {
-                    Image part = UiFactory.Box("Part", root, color, sprite);
-                    part.raycastTarget = true;
-                    UiFactory.Place(part.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
+                    if (!pieceOf.TryGetValue(next, out int other) || other == pieceOf[c]) continue;
 
-                    foreach (GridPos next in new[] { new GridPos(c.X + 1, c.Y), new GridPos(c.X, c.Y + 1) })
-                    {
-                        if (!occupied.Contains(next)) continue;
-
-                        bool horizontal = next.X != c.X;
-                        Image bridge = UiFactory.Box("Bridge", root, color);
-                        bridge.raycastTarget = true;
-                        // A little narrower than the squares so it does not poke out at their rounded corners.
-                        float neck = _cell - gap - 28f;
-                        UiFactory.Place(bridge.rectTransform, (LocalCentre(b, c) + LocalCentre(b, next)) * 0.5f,
-                            horizontal ? new Vector2(gap + 4f, neck) : new Vector2(neck, gap + 4f));
-                    }
+                    bool horizontal = next.X != c.X;
+                    Image bridge = UiFactory.Box("Bridge", root, color);
+                    bridge.raycastTarget = true;
+                    // A little narrower than the rectangles so it does not poke out at their rounded corners.
+                    float neck = _cell - gap - 28f;
+                    UiFactory.Place(bridge.rectTransform, (LocalCentre(b, c) + LocalCentre(b, next)) * 0.5f,
+                        horizontal ? new Vector2(gap + 4f, neck) : new Vector2(neck, gap + 4f));
                 }
+            }
+
+            // Studs: one set per cell, so bars and big blocks look like bricks without art for every shape.
+            Sprite studArt = Skin.Find("block_studs");
+            Sprite studs = studArt != null ? studArt : Sprites.Studs;
+            Color studColor = studArt != null ? Color.white : new Color(1f, 1f, 1f, 0.28f);
+            foreach (GridPos c in b.Cells)
+            {
+                Image mark = UiFactory.Box("Studs", root, studColor, studs);
+                UiFactory.Place(mark.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
             }
 
             // The symbol goes on the cell closest to the middle of the block.
@@ -567,6 +781,51 @@ namespace BlockOut.View
             var view = root.gameObject.AddComponent<BlockView>();
             view.Init(this, b.Id, BlockCentre(b, b.Position), _cell);
             return view;
+        }
+
+        // Merges the cells of a block into rectangles, scanning row by row: take a run of cells to the
+        // right, then grow it downwards while the rows below have the same run.
+        private static List<RectInt> SplitIntoRectangles(Block b)
+        {
+            var free = new HashSet<GridPos>(b.Cells);
+            var pieces = new List<RectInt>();
+
+            for (int y = 0; y < b.Height; y++)
+            {
+                for (int x = 0; x < b.Width; x++)
+                {
+                    if (!free.Contains(new GridPos(x, y))) continue;
+
+                    int width = 1;
+                    while (free.Contains(new GridPos(x + width, y))) width++;
+
+                    int height = 1;
+                    while (RunIsFree(free, x, y + height, width)) height++;
+
+                    for (int dy = 0; dy < height; dy++)
+                        for (int dx = 0; dx < width; dx++)
+                            free.Remove(new GridPos(x + dx, y + dy));
+
+                    pieces.Add(new RectInt(x, y, width, height));
+                }
+            }
+
+            return pieces;
+        }
+
+        private static bool RunIsFree(HashSet<GridPos> free, int x, int y, int width)
+        {
+            for (int i = 0; i < width; i++)
+                if (!free.Contains(new GridPos(x + i, y))) return false;
+            return true;
+        }
+
+        // Middle of a rectangle of cells, relative to the middle of the block's bounding box.
+        private Vector2 PieceCentre(Block b, RectInt piece)
+        {
+            return new Vector2(
+                (piece.x + (piece.width - 1) * 0.5f - (b.Width - 1) * 0.5f) * _cell,
+                ((b.Height - 1) * 0.5f - (piece.y + (piece.height - 1) * 0.5f)) * _cell);
         }
 
         private void BuildDoor(Door door, float thickness)
@@ -601,13 +860,31 @@ namespace BlockOut.View
             }
 
             Sprite art = Skin.Coloured("door", door.Color, out bool alreadyColoured);
-            Image image = UiFactory.Box("Door " + door.Color, _boardRect,
+            Image image = UiFactory.Box("Door " + door.Color, _doorsRoot,
                 art != null && alreadyColoured ? Color.white : Palette.ColorFor(door.Color), art);
+
+            // Door art is drawn once, as a door on the top edge: long side horizontal, arrow pointing up.
+            // It is turned for the other edges. The plain colour rectangle needs no turning.
+            Quaternion turn = Quaternion.identity;
+            if (art != null)
+            {
+                size = new Vector2(length, thickness);
+                switch (door.Side)
+                {
+                    case Side.Bottom: turn = Quaternion.Euler(0f, 0f, 180f); break;
+                    case Side.Left: turn = Quaternion.Euler(0f, 0f, 90f); break;
+                    case Side.Right: turn = Quaternion.Euler(0f, 0f, -90f); break;
+                }
+            }
+
             UiFactory.Place(image.rectTransform, position, size);
+            image.rectTransform.localRotation = turn;
+            _doorViews.Add(new DoorView { Door = door, Image = image });
 
             Image symbol = UiFactory.Box("Symbol", image.transform, Color.white,
                 Skin.Pick("symbol_" + door.Color, Sprites.For(Palette.SymbolFor(door.Color))));
             UiFactory.Place(symbol.rectTransform, Vector2.zero, Vector2.one * (thickness * 0.8f));
+            symbol.rectTransform.localRotation = Quaternion.Inverse(turn); // the mark stays upright
         }
     }
 }

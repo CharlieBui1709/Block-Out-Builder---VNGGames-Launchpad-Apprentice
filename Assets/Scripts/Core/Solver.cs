@@ -299,7 +299,7 @@ namespace BlockOut.Core
             {
                 ulong key = 0;
                 foreach (int value in state)
-                    key = (key << _bits) | (ulong)(value + 1);
+                    key = (key << _bits) | (ulong)(uint)(value + 1); // value is never below -1, so this is never negative
                 return key;
             }
 

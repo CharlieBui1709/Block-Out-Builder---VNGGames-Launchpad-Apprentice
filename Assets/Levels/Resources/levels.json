@@ -5,6 +5,7 @@
       "w": 5,
       "h": 5,
       "time": 120,
+      "par": 3,
       "blocks": [
         { "id": "red1", "color": "red", "x": 2, "y": 2 },
         { "id": "blue1", "color": "blue", "x": 1, "y": 2 },
@@ -22,6 +23,7 @@
       "w": 5,
       "h": 5,
       "time": 120,
+      "par": 5,
       "blocks": [
         { "id": "red1", "color": "red", "x": 1, "y": 2 },
         { "id": "blue1", "color": "blue", "x": 3, "y": 1 },
@@ -44,6 +46,7 @@
       "w": 6,
       "h": 6,
       "time": 110,
+      "par": 7,
       "blocks": [
         {
           "id": "redL", "color": "red", "x": 1, "y": 3,
@@ -72,64 +75,60 @@
       "w": 6,
       "h": 6,
       "time": 100,
+      "par": 13,
       "blocks": [
-        { "id": "red1", "color": "red", "x": 1, "y": 3 },
-        { "id": "red2", "color": "red", "x": 3, "y": 3 },
-        { "id": "blue1", "color": "blue", "x": 1, "y": 2 },
-        { "id": "blue2", "color": "blue", "x": 2, "y": 5 },
-        { "id": "green1", "color": "green", "x": 4, "y": 1 },
-        { "id": "green2", "color": "green", "x": 0, "y": 1 },
-        { "id": "yellow1", "color": "yellow", "x": 5, "y": 1 },
-        { "id": "yellow2", "color": "yellow", "x": 3, "y": 5 }
+        {
+          "id": "yellowL", "color": "yellow", "x": 0, "y": 0,
+          "cells": [ { "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 1, "y": 1 } ]
+        },
+        { "id": "blueBar", "color": "blue", "x": 2, "y": 1, "w": 1, "h": 2 },
+        { "id": "greenBar", "color": "green", "x": 3, "y": 1, "w": 2, "h": 1 },
+        { "id": "redSq", "color": "red", "x": 3, "y": 2, "w": 2, "h": 2 },
+        { "id": "blueDot", "color": "blue", "x": 5, "y": 4 },
+        { "id": "greenDot", "color": "green", "x": 0, "y": 4 },
+        { "id": "yellowDot", "color": "yellow", "x": 2, "y": 5 }
       ],
       "doors": [
-        { "side": "top", "from": 1, "to": 1, "color": "red" },
-        { "side": "top", "from": 2, "to": 2, "color": "blue" },
-        { "side": "right", "from": 1, "to": 1, "color": "green" },
-        { "side": "right", "from": 4, "to": 4, "color": "yellow" },
-        { "side": "left", "from": 3, "to": 3, "color": "red" },
-        { "side": "bottom", "from": 4, "to": 4, "color": "blue" }
+        { "side": "top", "from": 3, "to": 4, "color": "red" },
+        { "side": "left", "from": 1, "to": 1, "color": "green" },
+        { "side": "bottom", "from": 2, "to": 2, "color": "blue" },
+        { "side": "right", "from": 0, "to": 1, "color": "yellow" },
+        { "side": "bottom", "from": 0, "to": 0, "color": "yellow" }
       ],
       "walls": [
-        { "x": 3, "y": 2 },
-        { "x": 4, "y": 3 },
-        { "x": 0, "y": 4 }
+        { "x": 1, "y": 3 },
+        { "x": 5, "y": 3 }
       ]
     },
     {
       "id": 5,
       "w": 6,
       "h": 7,
-      "time": 110,
+      "time": 120,
+      "par": 18,
       "blocks": [
-        { "id": "red1", "color": "red", "x": 3, "y": 2 },
-        { "id": "red2", "color": "red", "x": 0, "y": 4 },
-        { "id": "blue1", "color": "blue", "x": 2, "y": 1 },
-        { "id": "blue2", "color": "blue", "x": 5, "y": 3 },
-        { "id": "green1", "color": "green", "x": 4, "y": 1 },
-        { "id": "green2", "color": "green", "x": 1, "y": 5 },
-        { "id": "yellow1", "color": "yellow", "x": 5, "y": 5 },
-        { "id": "yellow2", "color": "yellow", "x": 2, "y": 6 },
-        { "id": "purple1", "color": "purple", "x": 0, "y": 0 },
-        { "id": "purple2", "color": "purple", "x": 4, "y": 2 }
+        { "id": "purpleTall", "color": "purple", "x": 0, "y": 1, "w": 2, "h": 3 },
+        { "id": "blueBar", "color": "blue", "x": 0, "y": 0, "w": 2, "h": 1 },
+        { "id": "yellowDot", "color": "yellow", "x": 3, "y": 0 },
+        { "id": "redWide", "color": "red", "x": 2, "y": 2, "w": 3, "h": 2 },
+        { "id": "blueDot", "color": "blue", "x": 5, "y": 2 },
+        { "id": "greenSq", "color": "green", "x": 4, "y": 4, "w": 2, "h": 2 },
+        { "id": "greenDot", "color": "green", "x": 1, "y": 5 },
+        { "id": "yellowBar", "color": "yellow", "x": 2, "y": 6, "w": 2, "h": 1 },
+        { "id": "redDot", "color": "red", "x": 5, "y": 0 },
+        { "id": "purpleDot", "color": "purple", "x": 4, "y": 1 }
       ],
       "doors": [
-        { "side": "top", "from": 1, "to": 1, "color": "red" },
-        { "side": "top", "from": 2, "to": 2, "color": "blue" },
-        { "side": "top", "from": 4, "to": 4, "color": "purple" },
-        { "side": "right", "from": 1, "to": 1, "color": "green" },
-        { "side": "right", "from": 4, "to": 4, "color": "yellow" },
-        { "side": "right", "from": 6, "to": 6, "color": "purple" },
-        { "side": "bottom", "from": 0, "to": 0, "color": "yellow" },
-        { "side": "bottom", "from": 3, "to": 3, "color": "blue" },
-        { "side": "bottom", "from": 5, "to": 5, "color": "green" },
-        { "side": "left", "from": 3, "to": 3, "color": "red" },
-        { "side": "left", "from": 2, "to": 2, "color": "yellow" }
+        { "side": "top", "from": 0, "to": 1, "color": "purple" },
+        { "side": "right", "from": 0, "to": 0, "color": "blue" },
+        { "side": "left", "from": 2, "to": 3, "color": "red" },
+        { "side": "bottom", "from": 4, "to": 5, "color": "green" },
+        { "side": "bottom", "from": 0, "to": 1, "color": "yellow" },
+        { "side": "left", "from": 6, "to": 6, "color": "yellow" }
       ],
       "walls": [
-        { "x": 2, "y": 3 },
-        { "x": 4, "y": 4 },
-        { "x": 3, "y": 5 }
+        { "x": 2, "y": 5 },
+        { "x": 3, "y": 4 }
       ]
     }
   ]

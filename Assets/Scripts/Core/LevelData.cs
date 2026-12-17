@@ -18,6 +18,12 @@ namespace BlockOut.Core
         public int w;
         public int h;
         public int time;
+
+        /// <summary>
+        /// Fewest moves that solve the level. Optional: 0 or left out means the win screen shows no par.
+        /// A test checks it against the solver, so it cannot drift away from the layout.
+        /// </summary>
+        public int par;
         public BlockData[] blocks;
         public DoorData[] doors;
         public WallData[] walls;

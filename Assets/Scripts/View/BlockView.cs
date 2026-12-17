@@ -12,6 +12,7 @@ namespace BlockOut.View
         private const float SecondsPerCell = 0.09f;
         private const float ExitSeconds = 0.22f;
         private const float ShakeSeconds = 0.25f;
+        private const float SquashSeconds = 0.12f;
 
         private GameController _game;
         private RectTransform _rect;
@@ -22,6 +23,10 @@ namespace BlockOut.View
         private float _shake;
         private float _exit = -1f;
         private bool _lifted;
+        private float _lift = 1f;
+        private float _squash;
+        private bool _moving;
+        private Vector2 _heading;
 
         public string Id { get; private set; }
 
@@ -55,7 +60,22 @@ namespace BlockOut.View
 
         private void Update()
         {
+            if (_rect == null) return; // a sample block saved in the editor, never initialised
+
+            Vector2 before = _current;
             _current = Vector2.MoveTowards(_current, _target, _cell / SecondsPerCell * Time.deltaTime);
+
+            // Landing: when a slide that was not a drag ends, squash a little along the way it came.
+            if (_current != before)
+            {
+                _heading = _current - before;
+                _moving = true;
+            }
+            else if (_moving)
+            {
+                _moving = false;
+                if (!_lifted && _exit < 0f) _squash = 1f;
+            }
 
             var offset = Vector2.zero;
             if (_shake > 0f)
@@ -76,8 +96,20 @@ namespace BlockOut.View
                 return;
             }
 
-            float scale = _lifted ? 1.1f : 1f;
-            transform.localScale = Vector3.MoveTowards(transform.localScale, Vector3.one * scale, Time.deltaTime * 2f);
+            _lift = Mathf.MoveTowards(_lift, _lifted ? 1.1f : 1f, Time.deltaTime * 1.2f);
+            Vector3 scale = Vector3.one * _lift;
+            if (_squash > 0f)
+            {
+                _squash = Mathf.Max(0f, _squash - Time.deltaTime / SquashSeconds);
+                float push = Mathf.Sin(Mathf.PI * (1f - _squash)); // 0 -> 1 -> 0
+                bool horizontal = Mathf.Abs(_heading.x) >= Mathf.Abs(_heading.y);
+                float along = 1f - 0.07f * push;
+                float across = 1f + 0.04f * push;
+                scale.x *= horizontal ? along : across;
+                scale.y *= horizontal ? across : along;
+            }
+
+            transform.localScale = scale;
         }
 
         public void OnPointerDown(PointerEventData eventData) => _game.BeginDrag(this, eventData);

@@ -8,14 +8,23 @@ namespace BlockOut.View
     ///
     ///   block_red, block_blue, ...   a block of that colour, already coloured
     ///   block                        any block, tinted with the colour from levels.json
-    ///   door_red, ... / door         a door, the same way
+    ///   block_studs                  the studs of ONE cell, drawn on every cell of every block
+    ///   door_red, ... / door         a door, the same way. Draw it as a door on the TOP edge (long side
+    ///                                horizontal, arrow pointing up); the game turns it for the other edges
     ///   wall                         one wall cell
     ///   cell                         one empty cell of the floor
+    ///   frame                        the border around the board
+    ///   panel                        the card behind the win, lose and pause messages
+    ///   button                       the buttons (restart, pause and the ones on the cards)
+    ///   origin                       the faint shape left behind while a block is dragged
     ///   symbol_red, ...              the mark on blocks and doors that keeps colour from being the only cue
+    ///   pill                         the plate behind the timer number
+    ///   banner                       the strip behind the title on the win, lose and pause cards
+    ///   icon_pause, icon_restart     pictures that replace the words on the two top buttons
     ///
-    /// A rectangular block is one stretched image, so give block sprites a 9-slice border in the sprite
-    /// editor (Border L/R/T/B) and they will keep their corners at any size. Other shapes (such as an L)
-    /// use the sprite once per cell, so make that sprite fit a single cell.
+    /// A block is made of one or more stretched rectangles, so give block, door, frame, panel, button,
+    /// pill, banner and origin sprites a 9-slice border in the sprite editor (Border L/R/T/B) and they keep their corners at
+    /// any size. Draw block_studs, wall, cell and the symbols to fit a single cell.
     /// </summary>
     public static class Skin
     {

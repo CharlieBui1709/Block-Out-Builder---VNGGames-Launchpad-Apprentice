@@ -60,10 +60,43 @@ namespace BlockOut.View
             return text;
         }
 
+        /// <summary>A thin dark outline around text, so white lettering stays readable on any colour.</summary>
+        public static void AddOutline(Text text)
+        {
+            if (text.GetComponent<Outline>() != null) return;
+
+            var outline = text.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.55f);
+            outline.effectDistance = new Vector2(2f, -2f);
+        }
+
+        /// <summary>
+        /// Gives a button a flat shadow and a press animation. Safe to call twice. The saved scene's
+        /// buttons are older than this, so the controller calls it for them at start-up.
+        /// </summary>
+        public static void StyleButton(Button button)
+        {
+            GameObject go = button.gameObject;
+            if (go.GetComponent<Shadow>() == null)
+            {
+                var shadow = go.AddComponent<Shadow>();
+                shadow.effectColor = new Color(0f, 0f, 0f, 0.35f);
+                shadow.effectDistance = new Vector2(0f, -6f);
+            }
+
+            if (go.GetComponent<PressFeedback>() == null) go.AddComponent<PressFeedback>();
+
+            Text label = go.GetComponentInChildren<Text>();
+            if (label != null) AddOutline(label);
+        }
+
         public static Button Button(string name, Transform parent, string label, Vector2 position, Vector2 size,
             UnityAction onClick = null)
         {
-            Image image = Box(name, parent, Palette.Frame, Sprites.Rounded);
+            Sprite art = Skin.Find("button");
+            // The art is plain white, so it is tinted with the button colour either way.
+            Image image = Box(name, parent, Palette.Frame,
+                art != null ? art : Sprites.Rounded);
             image.raycastTarget = true;
             Place(image.rectTransform, position, size);
 
@@ -73,6 +106,7 @@ namespace BlockOut.View
 
             Text text = Label("Label", image.transform, label, 34, Color.white);
             Stretch(text.rectTransform);
+            StyleButton(button);
             return button;
         }
     }

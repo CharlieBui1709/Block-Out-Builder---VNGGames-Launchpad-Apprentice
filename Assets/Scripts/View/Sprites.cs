@@ -33,6 +33,30 @@ namespace BlockOut.View
             }
         }
 
+        private static Sprite _studs;
+
+        /// <summary>Four round studs. Drawn once per cell on top of a block; white, so the game can fade it.</summary>
+        public static Sprite Studs
+        {
+            get
+            {
+                if (_studs == null)
+                {
+                    _studs = Draw((u, v) =>
+                        InCircle(u, v, -0.5f, -0.5f) || InCircle(u, v, 0.5f, -0.5f)
+                        || InCircle(u, v, -0.5f, 0.5f) || InCircle(u, v, 0.5f, 0.5f), Vector4.zero);
+                }
+
+                return _studs;
+            }
+        }
+
+        private static bool InCircle(float u, float v, float cx, float cy)
+        {
+            const float radius = 0.27f;
+            return (u - cx) * (u - cx) + (v - cy) * (v - cy) <= radius * radius;
+        }
+
         public static Sprite For(Symbol symbol)
         {
             if (Symbols.TryGetValue(symbol, out Sprite sprite) && sprite != null)
