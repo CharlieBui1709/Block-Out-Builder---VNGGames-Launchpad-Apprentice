@@ -12,3 +12,4 @@ Công cụ: **Claude Code** (kèm Unity MCP để điều khiển Unity Editor).
 | Playtest và sửa lỗi | Mình chơi, Claude Code sửa code | Sửa lỗi theo mô tả và ảnh chụp mình gửi | Mình tự chơi, tìm lỗi, quyết định sửa gì |
 
 **Mình kiểm AI bằng:** chạy test (42 test EditMode), dùng solver kiểm màn, và chơi thử.
+**Link UI Kit trên Figma**: https://www.figma.com/design/2oYl3uDA7tKswdh38N7uyX/UI-Kit---VNG?node-id=0-1&t=T2U4TsXLHIfmVyAv-1
