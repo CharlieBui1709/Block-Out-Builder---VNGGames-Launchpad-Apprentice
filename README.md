@@ -68,4 +68,3 @@ Mời 5 đến 8 người chơi thử và ghi lại họ kẹt ở đâu, thua m
 1. Sửa độ khó và thời gian theo số liệu đó.
 2. Thêm Undo một nước và gợi ý nhẹ ở màn 1 (làm sáng khối đi được sau vài giây đứng yên).
 3. Dùng solver sinh và lọc màn, để lên 20 đến 30 màn mà không phải thiết kế tay từng màn.
-4. Kiểm trên điện thoại thật, dọn `UiManager` và nén dung lượng bản WebGL.
