@@ -1,6 +1,7 @@
 # Block Out! Builder
 
 Bản dựng lại cơ chế trượt khối về cửa cùng màu, lấy cảm hứng từ Block Out! của Grand Games. Làm cho bài Launchpad Apprentice, vị trí Builder.
+Người làm: Bùi Hữu Đức Huy.
 
 - **Chơi thử:** [LINK WEBGL, điền trước khi nộp]
 - **Mã nguồn:** https://github.com/CharlieBui1709/Block-Out-Builder---VNGGames-Launchpad-Apprentice
