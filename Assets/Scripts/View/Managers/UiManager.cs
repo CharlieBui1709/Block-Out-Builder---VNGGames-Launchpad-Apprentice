@@ -334,7 +334,7 @@ namespace BlockOut.View
                 if (icon != null) _timerIcon.sprite = icon;
             }
 
-            if (_parText != null) _parText.text = par > 0 ? "Par " + par : "";
+            if (_parText != null) _parText.text = par > 0 ? "Target: " + par : "";
 
             // With the art, urgency shows in the picture: a yellow ring round the plate and a yellow bar below 30%,
             // a red plate and a red bar below 10%. The text stays white on the dark plate. Without it, the text and bar change colour.
@@ -367,7 +367,7 @@ namespace BlockOut.View
             // In the last tenth of the time the number beats gently.
             float beat = ratio < 0.1f && playing ? 1f + 0.06f * Mathf.Abs(Mathf.Sin(Time.time * 4f)) : 1f;
             _timerText.rectTransform.localScale = Vector3.one * beat;
-            _movesText.text = "Moves " + moves;
+            _movesText.text = "Moves: " + moves;
         }
 
         // ---------- The board, for the dragging the GameManager does ----------
@@ -439,16 +439,17 @@ namespace BlockOut.View
 
         // ---------- The pause, loss and win cards ----------
 
-        public void ShowPause(Action onResume, Action onRestart)
+        public void ShowPause(Action onResume, Action onRestart, Action onMenu)
         {
-            ShowOverlay(CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", onResume, "Restart", onRestart);
+            ShowOverlay(CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", onResume, "Restart", onRestart,
+                "Menu", onMenu);
         }
 
         /// <summary>"7 / 10 blocks out" with a bar under it, so the player sees how far they got.</summary>
         public void ShowLose(int blocksOut, int blocksTotal, Action onRetry)
         {
             ShowOverlay(CardKind.Lose, -1, "Time's up", new[] { new CardRow("", blocksOut + " / " + blocksTotal + " blocks out") },
-                blocksTotal > 0 ? (float)blocksOut / blocksTotal : 0f, "Retry", onRetry, null, null);
+                blocksTotal > 0 ? (float)blocksOut / blocksTotal : 0f, "Retry", onRetry, null, null, null, null);
         }
 
         /// <summary>
@@ -458,12 +459,12 @@ namespace BlockOut.View
         public void ShowWin(int moves, int par, int timeLeft, int stars, bool perfect, bool hasNextLevel,
             Action onNext, Action onReplay)
         {
-            string MovesText(int shown) => shown + (par > 0 ? " (par " + par + ")" : "");
+            string MovesText(int shown) => shown + (par > 0 ? " (target " + par + ")" : "");
             var rows = new[] { new CardRow("Moves", MovesText(0)), new CardRow("Time left", timeLeft + "s") };
 
             string title = !hasNextLevel ? "All levels clear!" : perfect ? "Perfect!" : "Level clear!";
             Text movesValue = ShowOverlay(CardKind.Win, stars, title, rows, -1f, hasNextLevel ? "Next level" : "Play again",
-                onNext, "Replay", onReplay);
+                onNext, "Replay", onReplay, null, null);
 
             StartCoroutine(UiTween.CountUp(movesValue, MovesText, moves, 0.5f));
 
@@ -496,7 +497,7 @@ namespace BlockOut.View
             }
         }
 
-        // One line of a card: a label on the left and a value on the right ("Moves  7 (par 7)").
+        // One line of a card: a label on the left and a value on the right ("Moves  7 (target 7)").
         private readonly struct CardRow
         {
             public readonly string Label;
@@ -511,12 +512,12 @@ namespace BlockOut.View
 
         // Returns the value text of the first row (the win card counts its moves up in it), or null without rows.
         private Text ShowOverlay(CardKind kind, int stars, string title, CardRow[] rows, float progress, string primary,
-            Action onPrimary, string secondary, Action onSecondary)
+            Action onPrimary, string secondary, Action onSecondary, string tertiary, Action onTertiary)
         {
             CloseOverlay();
 
             Text firstValue = BuildCard("Overlay", kind, stars, title, rows, progress, primary, onPrimary, secondary, onSecondary,
-                out Image shade, out Image card);
+                tertiary, onTertiary, out Image shade, out Image card);
             _overlay = shade.gameObject;
 
             var fade = shade.gameObject.AddComponent<CanvasGroup>();
@@ -529,14 +530,15 @@ namespace BlockOut.View
         // stars is how many of the three stars are lit, or -1 for a card with none (pause and loss).
         // progress is 0..1 for a bar under the rows, or -1 for no bar.
         private Text BuildCard(string name, CardKind kind, int stars, string title, CardRow[] rows, float progress,
-            string primary, Action onPrimary, string secondary, Action onSecondary, out Image shade, out Image card)
+            string primary, Action onPrimary, string secondary, Action onSecondary, string tertiary, Action onTertiary,
+            out Image shade, out Image card)
         {
             // Layout, from the top of the card. The card is as tall as its contents need. y grows upwards.
             Sprite starLit = Skin.Find("star_filled");
             Sprite starDark = Skin.Find("star_empty");
             bool withStars = stars >= 0 && starLit != null && starDark != null;
             bool withBar = progress >= 0f;
-            float height, titleY, rowY, starsY = 0f, barY = 0f, primaryY, secondaryY;
+            float height, titleY, rowY, starsY = 0f, barY = 0f, primaryY, secondaryY, tertiaryY = 0f;
             if (withStars)
             {
                 height = 620f; titleY = 250f; rowY = 158f; starsY = -8f; primaryY = -120f; secondaryY = -222f;
@@ -549,9 +551,13 @@ namespace BlockOut.View
             {
                 height = 520f; titleY = 170f; rowY = 75f; primaryY = -100f; secondaryY = -200f;
             }
+            else if (tertiary != null)
+            {
+                height = 520f; titleY = 190f; rowY = 0f; primaryY = 65f; secondaryY = -35f; tertiaryY = -135f;
+            }
             else
             {
-                height = 350f; titleY = 110f; rowY = 0f; primaryY = -10f; secondaryY = -110f;
+                height = 400f; titleY = 135f; rowY = 0f; primaryY = 15f; secondaryY = -85f;
             }
 
             // The shade is the dimmer art (it carries its own see-through), or plain black at 65% without it.
@@ -615,6 +621,21 @@ namespace BlockOut.View
             {
                 UiFactory.Button("Secondary", card.transform, secondary, new Vector2(0f, secondaryY),
                     new Vector2(360f, 80f), () => Pressed(onSecondary), "blue");
+            }
+
+            if (tertiary != null)
+            {
+                UiFactory.Button("Tertiary", card.transform, tertiary, new Vector2(0f, tertiaryY),
+                    new Vector2(360f, 80f), () => Pressed(onTertiary), "coral");
+            }
+
+            // The pause card carries the sound credit (Kenney's packs are CC0, credit is given anyway).
+            if (kind == CardKind.Info)
+            {
+                float creditY = tertiary != null ? -215f : -165f;
+                Text credit = UiFactory.Label("Credit", card.transform, "Sounds & music: Kenney (kenney.nl), CC0", 22,
+                    new Color(Palette.Ink.r, Palette.Ink.g, Palette.Ink.b, 0.6f));
+                UiFactory.Place(credit.rectTransform, new Vector2(0f, creditY), new Vector2(560f, 34f));
             }
 
             return firstValue;
@@ -775,12 +796,12 @@ namespace BlockOut.View
 
             // The three cards, switched off. Tick one on in the Inspector to look at it.
             BuildCard("WinCardPreview", CardKind.Win, 2, "Level clear!",
-                new[] { new CardRow("Moves", "20 (par 18)"), new CardRow("Time left", "42s") }, -1f, "Next level", null,
-                "Replay", null, out Image win, out Image _);
+                new[] { new CardRow("Moves", "20 (target 18)"), new CardRow("Time left", "42s") }, -1f, "Next level", null,
+                "Replay", null, null, null, out Image win, out Image _);
             BuildCard("LoseCardPreview", CardKind.Lose, -1, "Time's up", new[] { new CardRow("", "7 / 10 blocks out") }, 0.7f,
-                "Retry", null, null, null, out Image lose, out Image _);
+                "Retry", null, null, null, null, null, out Image lose, out Image _);
             BuildCard("PauseCardPreview", CardKind.Info, -1, "Paused", new CardRow[0], -1f, "Resume", null,
-                "Restart", null, out Image pause, out Image _);
+                "Restart", null, "Menu", null, out Image pause, out Image _);
             win.gameObject.SetActive(false);
             lose.gameObject.SetActive(false);
             pause.gameObject.SetActive(false);
@@ -909,21 +930,7 @@ namespace BlockOut.View
                     new Vector2(piece.width * _cell - gap, piece.height * _cell - gap));
             }
 
-            // The symbol goes on the cell closest to the middle of the block.
-            GridPos middle = b.Cells[0];
-            float closest = float.MaxValue;
-            foreach (GridPos c in b.Cells)
-            {
-                float distance = LocalCentre(b, c).sqrMagnitude;
-                if (distance < closest)
-                {
-                    closest = distance;
-                    middle = c;
-                }
-            }
-
             // Studs: one set per cell, so bars and big blocks look like bricks without art for every shape.
-            // The symbol's cell has none, so the two never sit on top of each other.
             // They are off by default (ShowStuds), which leaves each block a clean, flat colour.
             if (ShowStuds)
             {
@@ -932,17 +939,18 @@ namespace BlockOut.View
                 Color studColor = studArt != null ? Color.white : new Color(1f, 1f, 1f, 0.28f);
                 foreach (GridPos c in b.Cells)
                 {
-                    if (c == middle) continue;
-
                     Image mark = UiFactory.Box("Studs", root, studColor, studs);
                     UiFactory.Place(mark.rectTransform, LocalCentre(b, c), Vector2.one * (_cell - gap));
                 }
             }
 
-            // Slightly see-through, so the white mark does not outshine the block.
+            // The colour-blind mark sits in the middle of the block, whatever its size. Slightly see-through, so the
+            // white mark does not outshine the block. A block with at least two cells on both sides gets a bigger mark.
+            bool solidRectangle = b.Cells.Count == b.Width * b.Height;
+            float markSize = solidRectangle && Mathf.Min(b.Width, b.Height) >= 2 ? 0.6f : 0.45f;
             Image symbol = UiFactory.Box("Symbol", root, SymbolTint,
                 Skin.Pick("symbol_" + b.Color, Sprites.For(Palette.SymbolFor(b.Color))));
-            UiFactory.Place(symbol.rectTransform, LocalCentre(b, middle), Vector2.one * (_cell * 0.45f));
+            UiFactory.Place(symbol.rectTransform, SymbolSpot(b), Vector2.one * (_cell * markSize));
 
             var view = root.gameObject.AddComponent<BlockView>();
             view.Init(_game, b.Id, BlockCentre(b, b.Position), _cell);
@@ -986,6 +994,43 @@ namespace BlockOut.View
                 for (int x = r.x; x < r.x + r.width; x++)
                     if (!cells.Contains(new GridPos(x, y))) return false;
             return true;
+        }
+
+        // Where the mark goes, relative to the middle of the block's bounding box.
+        //   A bar, a square or any solid rectangle: the exact centre of the block.
+        //   An L, a T or any other shape: the middle of the cell that joins the most other cells of the block, which is
+        //   the corner of an L and the junction of a T. Where two cells tie, the one nearer the block's centre of mass.
+        private Vector2 SymbolSpot(Block b)
+        {
+            if (b.Cells.Count == b.Width * b.Height) return Vector2.zero; // a solid rectangle: its centre
+
+            var cells = new HashSet<GridPos>(b.Cells);
+            Vector2 sum = Vector2.zero;
+            foreach (GridPos c in b.Cells) sum += LocalCentre(b, c);
+            Vector2 average = sum / b.Cells.Count;
+
+            Vector2 best = LocalCentre(b, b.Cells[0]);
+            int bestLinks = -1;
+            float bestDistance = float.MaxValue;
+            foreach (GridPos c in b.Cells)
+            {
+                int links = 0;
+                if (cells.Contains(new GridPos(c.X + 1, c.Y))) links++;
+                if (cells.Contains(new GridPos(c.X - 1, c.Y))) links++;
+                if (cells.Contains(new GridPos(c.X, c.Y + 1))) links++;
+                if (cells.Contains(new GridPos(c.X, c.Y - 1))) links++;
+
+                Vector2 centre = LocalCentre(b, c);
+                float distance = (average - centre).sqrMagnitude;
+                if (links > bestLinks || (links == bestLinks && distance < bestDistance))
+                {
+                    bestLinks = links;
+                    bestDistance = distance;
+                    best = centre;
+                }
+            }
+
+            return best;
         }
 
         // Middle of a rectangle of cells, relative to the middle of the block's bounding box.

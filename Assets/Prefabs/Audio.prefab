@@ -1,0 +1,176 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &4124743633480225178
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8166508339526055998}
+  - component: {fileID: 5873703830051911016}
+  m_Layer: 0
+  m_Name: SfxManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8166508339526055998
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4124743633480225178}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 3124225171882498812}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5873703830051911016
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4124743633480225178}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d93da9d89176d464cbeff017735cafbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BlockOut.View::BlockOut.View.SfxManager
+  _blockPick:
+  - {fileID: 8300000, guid: a11f2956e792c7a4e8d8c9627165657c, type: 3}
+  _blockDrop:
+  - {fileID: 8300000, guid: fef089d39388dec48b04037d673a3942, type: 3}
+  - {fileID: 8300000, guid: d2e828621d13bcd4791db3009b253741, type: 3}
+  - {fileID: 8300000, guid: e4ee64d81c63de84499da15060af9f28, type: 3}
+  - {fileID: 8300000, guid: 494c88ed2d878c84bb6b7f9a325e01ae, type: 3}
+  _blockBlocked:
+  - {fileID: 8300000, guid: c59827403bd8049439ff4cf46a9d1627, type: 3}
+  - {fileID: 8300000, guid: fbaa98dab62c3404993fc622c78ae4b6, type: 3}
+  - {fileID: 8300000, guid: 8d1a8f3b19571524080589e8530c0711, type: 3}
+  - {fileID: 8300000, guid: ed01982873708a549aa8833003a23119, type: 3}
+  _blockExit:
+  - {fileID: 8300000, guid: de25a4e6513aeca40ad30493274496c5, type: 3}
+  _buttonClick:
+  - {fileID: 8300000, guid: d007d55a8228ff346b6893c35cea8a38, type: 3}
+  _pause:
+  - {fileID: 8300000, guid: 310d5515511a3284e94224dfcd75e97e, type: 3}
+  _resume:
+  - {fileID: 8300000, guid: 7531fe9d34e32024b9c6ab88331a9272, type: 3}
+  _countdownTick:
+  - {fileID: 8300000, guid: 4a5a599e958215343b03b32d543bff77, type: 3}
+  _countdownGo:
+  - {fileID: 8300000, guid: d5c54b402cb93cf4b8bfea472ffde45c, type: 3}
+  _timerCaution:
+  - {fileID: 8300000, guid: 714611d19b8d7ec44908e59f03a35247, type: 3}
+  _timerDanger:
+  - {fileID: 8300000, guid: 49c2c761c726e394b8e5fdcb6d0d9a4b, type: 3}
+  _starLit:
+  - {fileID: 8300000, guid: d49c394ba45074a42b5d0f1cc437e7ec, type: 3}
+  - {fileID: 8300000, guid: 67474e603ef065d4eab3d63111a8c888, type: 3}
+  - {fileID: 8300000, guid: be3254c1dc699074ba748a6f426097bc, type: 3}
+  _win:
+  - {fileID: 8300000, guid: 69485e62c2e64e541992ed4827fdb1cf, type: 3}
+  _lose:
+  - {fileID: 8300000, guid: 19c1a5cc382780948964637873579c7d, type: 3}
+  _mixerGroup: {fileID: 6638380725679884181, guid: ad6a80dd9b40a4546814a694537aca34, type: 2}
+--- !u!1 &4158723469126756662
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6132727554865979337}
+  - component: {fileID: 8914735613556321879}
+  m_Layer: 0
+  m_Name: MusicManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6132727554865979337
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4158723469126756662}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 3124225171882498812}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8914735613556321879
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4158723469126756662}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e260c3eacaef26459af843cb548837c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BlockOut.View::BlockOut.View.MusicManager
+  _track: {fileID: 8300000, guid: 8d4ef8980ca7b354ca45d9f5714cb025, type: 3}
+  _volume: 0.25
+  _mixerGroup: {fileID: 2469516122961327939, guid: ad6a80dd9b40a4546814a694537aca34, type: 2}
+--- !u!1 &7026828013328221114
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 3124225171882498812}
+  - component: {fileID: 8345936122458937852}
+  m_Layer: 0
+  m_Name: Audio
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &3124225171882498812
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7026828013328221114}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 8166508339526055998}
+  - {fileID: 6132727554865979337}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8345936122458937852
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7026828013328221114}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68905fa4720f7624fae68e75640afa74, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BlockOut.View::BlockOut.View.AudioRoot

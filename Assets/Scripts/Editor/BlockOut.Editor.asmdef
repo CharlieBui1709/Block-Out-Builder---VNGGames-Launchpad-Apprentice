@@ -3,7 +3,9 @@
   "rootNamespace": "BlockOut.Editor",
   "references": [
     "BlockOut.Core",
-    "BlockOut.View"
+    "BlockOut.View",
+    "UnityEngine.UI",
+    "Unity.InputSystem"
   ],
   "includePlatforms": [
     "Editor"

@@ -1,0 +1,30 @@
+Audio credits
+=============
+
+All sounds and music come from Kenney Game Assets (https://kenney.nl),
+licensed CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+Kenney's support page says attribution is not required; credit is given here anyway.
+
+Packs (Kenney, kenney.nl)
+  UI Audio          https://kenney.nl/assets/ui-audio
+  Interface Sounds  https://kenney.nl/assets/interface-sounds
+  Impact Sounds     https://kenney.nl/assets/impact-sounds
+  Music Jingles     https://kenney.nl/assets/music-jingles
+  Music Loops       part of Kenney Game Assets All-in-1 (https://kenney.nl/assets);
+                    CC0 stated in the pack's License.txt (Music Loops 1.1)
+
+Music
+  Music/Italian Mom.ogg               Music Loops > Loops > Italian Mom
+
+Sound effects (file names keep the Kenney original name)
+  Sfx/Board/block_pick_select_002.ogg                 Interface Sounds
+  Sfx/Board/block_drop_wood_light_000/001/002/004.ogg Impact Sounds
+  Sfx/Board/block_blocked_generic_light_001..004.ogg  Impact Sounds
+  Sfx/Board/block_exit_confirmation_003.ogg           Interface Sounds
+  Sfx/Ui/button_click_switch29_trimmed.wav            UI Audio switch29, MODIFIED: leading silence cut, +6.5 dB, mono
+  Sfx/Ui/pause_minimize_001.ogg, resume_maximize_001.ogg   Interface Sounds
+  Sfx/Timer/countdown_tick_004.ogg, countdown_go_confirmation_001.ogg   Interface Sounds
+  Sfx/Timer/timer_caution_bong_001.ogg, timer_danger_error_004.ogg      Interface Sounds
+  Sfx/Result/star_lit_glass_001..003.ogg              Interface Sounds
+  Sfx/Result/win_jingles-hit_00.ogg                   Music Jingles (Hit)
+  Sfx/Result/lose_jingles-pizzicato_03.ogg            Music Jingles (Pizzicato)

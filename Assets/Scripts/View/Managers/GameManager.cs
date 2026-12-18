@@ -2,6 +2,7 @@ using System;
 using BlockOut.Core;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 
 namespace BlockOut.View
 {
@@ -14,6 +15,7 @@ namespace BlockOut.View
     public sealed class GameManager : MonoBehaviour
     {
         private enum State { Countdown, Playing, Paused, Won, Lost }
+
 
         private enum Axis { None, Horizontal, Vertical }
 
@@ -70,7 +72,13 @@ namespace BlockOut.View
                 return;
             }
 
-            StartLevel(0);
+            // The menu scene says which level to open on. Opened on its own (in the editor), it starts at level 1.
+            StartLevel(Mathf.Clamp(Progress.StartLevel, 0, _levels.Length - 1));
+        }
+
+        private static void GoToMenu()
+        {
+            SceneManager.LoadScene(Progress.MenuScene);
         }
 
         private bool LoadLevels()
@@ -306,7 +314,7 @@ namespace BlockOut.View
             CancelDrag();
             _state = State.Paused;
             Sfx.Play(SfxId.Pause);
-            _ui.ShowPause(Resume, Restart);
+            _ui.ShowPause(Resume, Restart, GoToMenu);
         }
 
         private void Resume()
@@ -332,6 +340,8 @@ namespace BlockOut.View
 
             // Three stars for matching the par, two for up to three moves over it, one for finishing at all.
             int stars = level.par <= 0 || moves <= level.par ? 3 : moves <= level.par + 3 ? 2 : 1;
+
+            Progress.Record(_levelIndex, stars);
 
             Sfx.Play(SfxId.Win);
             bool hasNext = _levelIndex + 1 < _levels.Length;
